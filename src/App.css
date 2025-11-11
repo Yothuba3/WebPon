@@ -1,0 +1,304 @@
+/* ============================================
+   システマチックでコンパクトなデザイン
+   ============================================ */
+
+:root {
+  --bg-primary: #0a0e14;
+  --bg-secondary: #141920;
+  --bg-tertiary: #1a1f28;
+  --border-color: #2a3441;
+  --text-primary: #d4d4d4;
+  --text-secondary: #808080;
+  --accent-primary: #3a7ca5;
+  --accent-hover: #4a8cb5;
+  --success: #4a9960;
+  --warning: #d4743f;
+  --danger: #d94b4b;
+}
+
+.App {
+  width: 100%;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-primary);
+}
+
+/* ========== ヘッダー（コンパクト化） ========== */
+.app-header {
+  padding: 0.5rem 1rem;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  user-select: none; /* ヘッダー内のテキスト選択を無効化 */
+}
+
+.app-header h1 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+/* モード切替コントロール */
+.mode-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* OSC接続状態インジケーター */
+.osc-status {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  border-radius: 2px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-tertiary);
+  user-select: none;
+}
+
+.osc-status.connected {
+  color: var(--success);
+  border-color: var(--success);
+  background: rgba(74, 153, 96, 0.1);
+}
+
+.osc-status.disconnected {
+  color: var(--warning);
+  border-color: var(--warning);
+  background: rgba(212, 116, 63, 0.1);
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: pulse-dot 2s ease-in-out infinite;
+}
+
+.osc-status.disconnected .status-dot {
+  animation: none;
+}
+
+@keyframes pulse-dot {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.mode-button {
+  padding: 0.4rem 1rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+  border: 1px solid var(--accent-primary);
+  background: transparent;
+  color: var(--accent-primary);
+  cursor: pointer;
+  border-radius: 2px;
+  transition: all 0.2s ease;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  user-select: none; /* テキスト選択を無効化 */
+}
+
+.mode-button.active {
+  background: var(--accent-primary);
+  color: white;
+}
+
+.mode-button:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: white;
+}
+
+/* アクションボタン群 */
+.add-button,
+.paste-button,
+.settings-button {
+  padding: 0.4rem 0.8rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  border: 1px solid var(--border-color);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  cursor: pointer;
+  border-radius: 2px;
+  transition: all 0.2s ease;
+  user-select: none; /* テキスト選択を無効化 */
+}
+
+.add-button:hover,
+.paste-button:hover,
+.settings-button:hover {
+  background: var(--bg-secondary);
+  border-color: var(--accent-primary);
+}
+
+.paste-button {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+
+.settings-button {
+  border-color: var(--text-secondary);
+}
+
+/* Undo/Redoボタン */
+.undo-redo-buttons {
+  display: flex;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+
+.undo-button,
+.redo-button {
+  padding: 0.4rem 0.8rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  border: 1px solid var(--border-color);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  cursor: pointer;
+  border-radius: 2px;
+  transition: all 0.2s ease;
+  user-select: none; /* テキスト選択を無効化 */
+}
+
+.undo-button:hover:not(:disabled),
+.redo-button:hover:not(:disabled) {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border-color: var(--accent-primary);
+}
+
+.undo-button:disabled,
+.redo-button:disabled {
+  background: var(--bg-tertiary);
+  border-color: var(--border-color);
+  color: #444;
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+/* 設定パネル（コンパクト化） */
+.settings-panel {
+  display: flex;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  background: transparent;
+  border-top: 1px solid var(--border-color);
+}
+
+.settings-group {
+  flex: 1;
+}
+
+.settings-group h3 {
+  margin: 0 0 0.35rem 0;
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  font-weight: 600;
+}
+
+.settings-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.settings-row label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.settings-row input {
+  flex: 1;
+  padding: 0.3rem 0.5rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-radius: 2px;
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  transition: border-color 0.2s ease;
+  user-select: text; /* 入力フィールドではテキスト選択を有効化 */
+}
+
+.settings-row input:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+  background: var(--bg-secondary);
+}
+
+/* ========== グリッドコンテナ ========== */
+.grid-container {
+  flex: 1;
+  padding: 1rem;
+  overflow: auto;
+  background: var(--bg-primary);
+}
+
+.grid {
+  width: fit-content;
+  min-height: 400px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 2px;
+  padding: 0.5rem;
+  position: relative;
+  margin: 0 auto;
+}
+
+.empty-message {
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  margin-top: 3rem;
+}
+
+/* ドラッグ中のプレビュー */
+.drag-preview {
+  border-radius: 2px;
+  border: 2px dashed var(--accent-primary);
+  background-color: rgba(58, 124, 165, 0.1) !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 10;
+  animation: pulse 1s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 0.8;
+  }
+}
+
+.preview-label {
+  color: var(--text-primary);
+  font-weight: 500;
+  font-size: 0.9rem;
+  opacity: 0.6;
+}
