@@ -4,10 +4,11 @@
 import { useState, useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
 import './App.css'
-import { AppMode, PonButton, OscTarget } from './types'
+import { AppMode, PonButton, OscTarget, Preset } from './types'
 import { GridButton } from './components/GridButton'
 import { ButtonEditor } from './components/ButtonEditor'
 import { TargetSettings } from './components/TargetSettings'
+import { PresetManager } from './components/PresetManager'
 
 // 📚 React解説：
 // - useState: Reactの「状態管理」機能
@@ -64,6 +65,10 @@ function App() {
     { id: 'default', name: 'Default', host: 'localhost', port: 9000, enabled: true }
   ]);
   const [showTargetSettings, setShowTargetSettings] = useState(false);
+
+  // プリセット管理
+  const [presets, setPresets] = useState<Preset[]>([]);
+  const [currentPresetId, setCurrentPresetId] = useState<string>('');
 
   // --- 履歴管理 ---
 
@@ -134,6 +139,104 @@ function App() {
       }
     };
   }, [rtcHost, rtcPort]);
+
+  // --- プリセット初期化 ---
+
+  useEffect(() => {
+    // LocalStorageからプリセットを読み込む
+    const loadPresets = () => {
+      try {
+        const saved = localStorage.getItem('webpon-presets');
+        const savedCurrentId = localStorage.getItem('webpon-current-preset');
+
+        if (saved) {
+          const loadedPresets: Preset[] = JSON.parse(saved);
+          if (loadedPresets.length > 0) {
+            setPresets(loadedPresets);
+
+            // 保存されていた現在のプリセットIDを復元
+            if (savedCurrentId && loadedPresets.find(p => p.id === savedCurrentId)) {
+              setCurrentPresetId(savedCurrentId);
+              const currentPreset = loadedPresets.find(p => p.id === savedCurrentId);
+              if (currentPreset) {
+                setButtons(currentPreset.buttons);
+                setTargets(currentPreset.targets);
+              }
+            } else {
+              // 保存されたIDが見つからない場合は最初のプリセットを使用
+              setCurrentPresetId(loadedPresets[0].id);
+              setButtons(loadedPresets[0].buttons);
+              setTargets(loadedPresets[0].targets);
+            }
+            return;
+          }
+        }
+
+        // LocalStorageに何もない場合、デフォルトプリセットを作成
+        const defaultPreset: Preset = {
+          id: `preset-${Date.now()}`,
+          name: 'デフォルト',
+          buttons: [],
+          targets: [{ id: 'default', name: 'Default', host: 'localhost', port: 9000, enabled: true }],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+
+        setPresets([defaultPreset]);
+        setCurrentPresetId(defaultPreset.id);
+        setTargets(defaultPreset.targets);
+      } catch (error) {
+        console.error('プリセット読込エラー:', error);
+        // エラー時はデフォルトプリセットを作成
+        const defaultPreset: Preset = {
+          id: `preset-${Date.now()}`,
+          name: 'デフォルト',
+          buttons: [],
+          targets: [{ id: 'default', name: 'Default', host: 'localhost', port: 9000, enabled: true }],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        setPresets([defaultPreset]);
+        setCurrentPresetId(defaultPreset.id);
+      }
+    };
+
+    loadPresets();
+  }, []); // 初回のみ実行
+
+  // --- プリセット自動保存 ---
+
+  useEffect(() => {
+    // プリセットが初期化されていない場合は保存しない
+    if (presets.length === 0 || !currentPresetId) return;
+
+    // 現在のプリセットを更新
+    const updatedPresets = presets.map(preset => {
+      if (preset.id === currentPresetId) {
+        return {
+          ...preset,
+          buttons: [...buttons],
+          targets: [...targets],
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      return preset;
+    });
+
+    setPresets(updatedPresets);
+  }, [buttons, targets]); // buttons または targets が変更されたら自動保存
+
+  // プリセットが変更されたらLocalStorageに保存
+  useEffect(() => {
+    if (presets.length > 0) {
+      try {
+        localStorage.setItem('webpon-presets', JSON.stringify(presets));
+        localStorage.setItem('webpon-current-preset', currentPresetId);
+      } catch (error) {
+        console.error('プリセット保存エラー:', error);
+      }
+    }
+  }, [presets, currentPresetId]);
 
   // --- キーボードショートカット ---
 
@@ -278,6 +381,109 @@ function App() {
     setButtons(buttons.map(btn =>
       btn.id === updatedButton.id ? updatedButton : btn
     ));
+  };
+
+  // --- プリセット管理関数 ---
+
+  // プリセット選択
+  const handleSelectPreset = (presetId: string) => {
+    const preset = presets.find(p => p.id === presetId);
+    if (preset) {
+      setCurrentPresetId(presetId);
+      setButtons(preset.buttons);
+      setTargets(preset.targets);
+    }
+  };
+
+  // プリセット作成
+  const handleCreatePreset = (name: string) => {
+    const newPreset: Preset = {
+      id: `preset-${Date.now()}`,
+      name,
+      buttons: [],
+      targets: [{ id: 'default', name: 'Default', host: 'localhost', port: 9000, enabled: true }],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    setPresets([...presets, newPreset]);
+    setCurrentPresetId(newPreset.id);
+    setButtons([]);
+    setTargets(newPreset.targets);
+  };
+
+  // プリセット削除
+  const handleDeletePreset = (presetId: string) => {
+    const filteredPresets = presets.filter(p => p.id !== presetId);
+    setPresets(filteredPresets);
+
+    // 削除したのが現在のプリセットの場合、別のプリセットに切り替え
+    if (presetId === currentPresetId && filteredPresets.length > 0) {
+      setCurrentPresetId(filteredPresets[0].id);
+      setButtons(filteredPresets[0].buttons);
+      setTargets(filteredPresets[0].targets);
+    }
+  };
+
+  // プリセット名変更
+  const handleRenamePreset = (presetId: string, newName: string) => {
+    setPresets(presets.map(preset =>
+      preset.id === presetId
+        ? { ...preset, name: newName, updatedAt: new Date().toISOString() }
+        : preset
+    ));
+  };
+
+  // プリセットエクスポート
+  const handleExportPreset = (presetId: string) => {
+    const preset = presets.find(p => p.id === presetId);
+    if (!preset) return;
+
+    try {
+      const dataStr = JSON.stringify(preset, null, 2);
+      const dataUri = 'data:application/json;charset=utf-8,' + encodeURIComponent(dataStr);
+
+      const exportFileDefaultName = `webpon-${preset.name}-${new Date().toISOString().split('T')[0]}.json`;
+
+      const linkElement = document.createElement('a');
+      linkElement.setAttribute('href', dataUri);
+      linkElement.setAttribute('download', exportFileDefaultName);
+      linkElement.click();
+    } catch (error) {
+      console.error('エクスポートエラー:', error);
+      alert('エクスポートに失敗しました。');
+    }
+  };
+
+  // プリセットインポート
+  const handleImportPreset = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const result = e.target?.result;
+        if (typeof result === 'string') {
+          const importedPreset: Preset = JSON.parse(result);
+
+          // 新しいIDを生成（重複を避ける）
+          const newPreset: Preset = {
+            ...importedPreset,
+            id: `preset-${Date.now()}`,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+
+          setPresets([...presets, newPreset]);
+          setCurrentPresetId(newPreset.id);
+          setButtons(newPreset.buttons);
+          setTargets(newPreset.targets);
+
+          alert(`プリセット「${newPreset.name}」をインポートしました。`);
+        }
+      } catch (error) {
+        console.error('インポートエラー:', error);
+        alert('ファイルの読み込みに失敗しました。正しいJSON形式のプリセットファイルか確認してください。');
+      }
+    };
+    reader.readAsText(file);
   };
 
   // OSCを送信する関数（Socket.IO版 - 複数送信先対応）
@@ -557,6 +763,20 @@ function App() {
           >
             {mode === 'edit' ? '📝 Edit Mode' : '▶️ Play Mode'}
           </button>
+
+          {/* プリセット管理 */}
+          {presets.length > 0 && currentPresetId && (
+            <PresetManager
+              presets={presets}
+              currentPresetId={currentPresetId}
+              onSelectPreset={handleSelectPreset}
+              onCreatePreset={handleCreatePreset}
+              onDeletePreset={handleDeletePreset}
+              onRenamePreset={handleRenamePreset}
+              onExportPreset={handleExportPreset}
+              onImportPreset={handleImportPreset}
+            />
+          )}
 
           {/* Socket.IO接続状態インジケーター */}
           <div className={`osc-status ${rtcConnected ? 'connected' : 'disconnected'}`}>

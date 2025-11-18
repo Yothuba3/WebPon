@@ -31,3 +31,13 @@ export interface OscTarget {
 export type AppMode = 'edit' | 'play';
 // 'edit' = 編集モード（ボタンの配置・設定を変更できる）
 // 'play' = 再生モード（ボタンを押してOSCを送信する）
+
+// プリセット（設定の保存パターン）
+export interface Preset {
+  id: string;              // プリセットを識別するためのID
+  name: string;            // プリセット名（例: "ライブ用", "練習用"）
+  buttons: PonButton[];    // 保存されたボタン配置
+  targets: OscTarget[];    // 保存されたOSC送信先設定
+  createdAt: string;       // 作成日時（ISO 8601形式）
+  updatedAt: string;       // 更新日時（ISO 8601形式）
+}
