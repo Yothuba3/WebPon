@@ -4,11 +4,12 @@
 import { useState, useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
 import './App.css'
-import { AppMode, PonButton, OscTarget, Preset } from './types'
+import { AppMode, PonButton, OscTarget, Preset, Page } from './types'
 import { GridButton } from './components/GridButton'
 import { ButtonEditor } from './components/ButtonEditor'
 import { TargetSettings } from './components/TargetSettings'
 import { PresetManager } from './components/PresetManager'
+import { PageTabs } from './components/PageTabs'
 
 // 📚 React解説：
 // - useState: Reactの「状態管理」機能
@@ -22,13 +23,14 @@ function App() {
   // 現在のモード（edit or play）
   const [mode, setMode] = useState<AppMode>('play');
 
-  // ボタンのリスト（最初は空）
-  const [buttons, setButtons] = useState<PonButton[]>([]);
+  // ページのリスト（各ページがボタン配置を持つ）
+  const [pages, setPages] = useState<Page[]>([]);
+  const [currentPageId, setCurrentPageId] = useState<string>('');
 
   // 📚 Undo&Redo用の履歴管理
   // - history: 過去の状態を保存する配列
   // - historyIndex: 現在どの時点にいるか
-  const [history, setHistory] = useState<PonButton[][]>([[]]); // 初期状態は空の配列
+  const [history, setHistory] = useState<Page[][]>([[]]); // 初期状態は空の配列
   const [historyIndex, setHistoryIndex] = useState(0);
   const isUndoRedoAction = useRef(false); // Undo/Redoの操作かどうかのフラグ
 
@@ -73,9 +75,13 @@ function App() {
   // OSC送信フラッシュ効果
   const [isFlashing, setIsFlashing] = useState(false);
 
+  // 現在のページを取得
+  const currentPage = pages.find(p => p.id === currentPageId);
+  const buttons = currentPage?.buttons || [];
+
   // --- 履歴管理 ---
 
-  // ボタンが変更されるたびに履歴に追加
+  // ページが変更されるたびに履歴に追加
   useEffect(() => {
     // Undo/Redoの操作中は履歴を追加しない
     if (isUndoRedoAction.current) {
@@ -86,7 +92,7 @@ function App() {
     // 現在のインデックスより後ろの履歴を削除（新しい分岐を作る）
     const newHistory = history.slice(0, historyIndex + 1);
     // 新しい状態を追加
-    newHistory.push([...buttons]);
+    newHistory.push([...pages]);
 
     // 履歴の最大数を制限（100個まで）
     if (newHistory.length > 100) {
@@ -96,7 +102,7 @@ function App() {
     }
 
     setHistory(newHistory);
-  }, [buttons]);
+  }, [pages]);
 
   // --- Socket.IO初期化 ---
 
@@ -146,6 +152,24 @@ function App() {
   // --- プリセット初期化 ---
 
   useEffect(() => {
+    // 旧形式から新形式へのマイグレーション
+    const migratePreset = (preset: any): Preset => {
+      if ('buttons' in preset && !('pages' in preset)) {
+        // 旧形式（buttons）→ 新形式（pages）
+        const migratedPreset: Preset = {
+          ...preset,
+          pages: [{
+            id: `page-${Date.now()}`,
+            name: 'メイン',
+            buttons: preset.buttons || []
+          }]
+        };
+        delete migratedPreset.buttons;
+        return migratedPreset;
+      }
+      return preset;
+    };
+
     // LocalStorageからプリセットを読み込む
     const loadPresets = () => {
       try {
@@ -153,33 +177,42 @@ function App() {
         const savedCurrentId = localStorage.getItem('webpon-current-preset');
 
         if (saved) {
-          const loadedPresets: Preset[] = JSON.parse(saved);
+          const loadedPresets: any[] = JSON.parse(saved);
           if (loadedPresets.length > 0) {
-            setPresets(loadedPresets);
+            // マイグレーションを実行
+            const migratedPresets = loadedPresets.map(migratePreset);
+            setPresets(migratedPresets);
 
             // 保存されていた現在のプリセットIDを復元
-            if (savedCurrentId && loadedPresets.find(p => p.id === savedCurrentId)) {
+            if (savedCurrentId && migratedPresets.find(p => p.id === savedCurrentId)) {
               setCurrentPresetId(savedCurrentId);
-              const currentPreset = loadedPresets.find(p => p.id === savedCurrentId);
+              const currentPreset = migratedPresets.find(p => p.id === savedCurrentId);
               if (currentPreset) {
-                setButtons(currentPreset.buttons);
+                setPages(currentPreset.pages);
+                setCurrentPageId(currentPreset.pages[0]?.id || '');
                 setTargets(currentPreset.targets);
               }
             } else {
               // 保存されたIDが見つからない場合は最初のプリセットを使用
-              setCurrentPresetId(loadedPresets[0].id);
-              setButtons(loadedPresets[0].buttons);
-              setTargets(loadedPresets[0].targets);
+              setCurrentPresetId(migratedPresets[0].id);
+              setPages(migratedPresets[0].pages);
+              setCurrentPageId(migratedPresets[0].pages[0]?.id || '');
+              setTargets(migratedPresets[0].targets);
             }
             return;
           }
         }
 
         // LocalStorageに何もない場合、デフォルトプリセットを作成
+        const defaultPageId = `page-${Date.now()}`;
         const defaultPreset: Preset = {
           id: `preset-${Date.now()}`,
           name: 'デフォルト',
-          buttons: [],
+          pages: [{
+            id: defaultPageId,
+            name: 'メイン',
+            buttons: []
+          }],
           targets: [{ id: 'default', name: 'Default', host: 'localhost', port: 9000, enabled: true }],
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -187,20 +220,29 @@ function App() {
 
         setPresets([defaultPreset]);
         setCurrentPresetId(defaultPreset.id);
+        setPages(defaultPreset.pages);
+        setCurrentPageId(defaultPageId);
         setTargets(defaultPreset.targets);
       } catch (error) {
         console.error('プリセット読込エラー:', error);
         // エラー時はデフォルトプリセットを作成
+        const defaultPageId = `page-${Date.now()}`;
         const defaultPreset: Preset = {
           id: `preset-${Date.now()}`,
           name: 'デフォルト',
-          buttons: [],
+          pages: [{
+            id: defaultPageId,
+            name: 'メイン',
+            buttons: []
+          }],
           targets: [{ id: 'default', name: 'Default', host: 'localhost', port: 9000, enabled: true }],
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
         setPresets([defaultPreset]);
         setCurrentPresetId(defaultPreset.id);
+        setPages(defaultPreset.pages);
+        setCurrentPageId(defaultPageId);
       }
     };
 
@@ -218,7 +260,7 @@ function App() {
       if (preset.id === currentPresetId) {
         return {
           ...preset,
-          buttons: [...buttons],
+          pages: [...pages],
           targets: [...targets],
           updatedAt: new Date().toISOString(),
         };
@@ -227,7 +269,7 @@ function App() {
     });
 
     setPresets(updatedPresets);
-  }, [buttons, targets]); // buttons または targets が変更されたら自動保存
+  }, [pages, targets]); // pages または targets が変更されたら自動保存
 
   // プリセットが変更されたらLocalStorageに保存
   useEffect(() => {
@@ -251,11 +293,22 @@ function App() {
         return;
       }
 
-      // Editモードのみショートカットを有効化
-      if (mode !== 'edit') return;
-
       const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
       const ctrlKey = isMac ? e.metaKey : e.ctrlKey;
+
+      // 矢印キー: ページ切り替え（Editモード・Playモード両方で有効）
+      const currentIndex = pages.findIndex(p => p.id === currentPageId);
+
+      if (e.key === 'ArrowLeft' && currentIndex > 0) {
+        e.preventDefault();
+        handleSelectPage(pages[currentIndex - 1].id);
+      } else if (e.key === 'ArrowRight' && currentIndex < pages.length - 1) {
+        e.preventDefault();
+        handleSelectPage(pages[currentIndex + 1].id);
+      }
+
+      // 以下はEditモードのみ
+      if (mode !== 'edit') return;
 
       // Ctrl+C / Cmd+C: コピー
       if (ctrlKey && e.key === 'c' && selectedButton) {
@@ -288,7 +341,7 @@ function App() {
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [mode, selectedButton, copiedButton, historyIndex, history]);
+  }, [mode, selectedButton, copiedButton, historyIndex, history, pages, currentPageId]);
 
   // --- ヘルパー関数 ---
 
@@ -331,7 +384,7 @@ function App() {
       isUndoRedoAction.current = true;
       const newIndex = historyIndex - 1;
       setHistoryIndex(newIndex);
-      setButtons(history[newIndex]);
+      setPages(history[newIndex]);
       console.log('Undo実行');
     }
   };
@@ -342,9 +395,18 @@ function App() {
       isUndoRedoAction.current = true;
       const newIndex = historyIndex + 1;
       setHistoryIndex(newIndex);
-      setButtons(history[newIndex]);
+      setPages(history[newIndex]);
       console.log('Redo実行');
     }
+  };
+
+  // 現在のページのボタンを更新するヘルパー関数
+  const updateCurrentPageButtons = (newButtons: PonButton[]) => {
+    setPages(pages.map(page =>
+      page.id === currentPageId
+        ? { ...page, buttons: newButtons }
+        : page
+    ));
   };
 
   // 新しいボタンを追加する関数
@@ -371,19 +433,62 @@ function App() {
       oscAddress: '/button/new',
       oscValue: 1,
     };
-    setButtons([...buttons, newButton]); // 既存のボタンに新しいボタンを追加
+    updateCurrentPageButtons([...buttons, newButton]); // 既存のボタンに新しいボタンを追加
   };
 
   // ボタンを削除する関数
   const deleteButton = (id: string) => {
-    setButtons(buttons.filter(btn => btn.id !== id));
+    updateCurrentPageButtons(buttons.filter(btn => btn.id !== id));
   };
 
   // ボタンを更新する関数
   const updateButton = (updatedButton: PonButton) => {
-    setButtons(buttons.map(btn =>
+    updateCurrentPageButtons(buttons.map(btn =>
       btn.id === updatedButton.id ? updatedButton : btn
     ));
+  };
+
+  // --- ページ管理関数 ---
+
+  // ページ作成
+  const handleCreatePage = (name: string) => {
+    const newPage: Page = {
+      id: `page-${Date.now()}`,
+      name,
+      buttons: []
+    };
+    setPages([...pages, newPage]);
+    setCurrentPageId(newPage.id);
+  };
+
+  // ページ削除
+  const handleDeletePage = (pageId: string) => {
+    if (pages.length <= 1) {
+      console.warn('最後のページは削除できません');
+      return;
+    }
+
+    const filteredPages = pages.filter(p => p.id !== pageId);
+    setPages(filteredPages);
+
+    // 削除したのが現在のページの場合、別のページに切り替え
+    if (pageId === currentPageId && filteredPages.length > 0) {
+      setCurrentPageId(filteredPages[0].id);
+    }
+  };
+
+  // ページ名変更
+  const handleRenamePage = (pageId: string, newName: string) => {
+    setPages(pages.map(page =>
+      page.id === pageId
+        ? { ...page, name: newName }
+        : page
+    ));
+  };
+
+  // ページ切り替え
+  const handleSelectPage = (pageId: string) => {
+    setCurrentPageId(pageId);
   };
 
   // --- プリセット管理関数 ---
@@ -393,24 +498,31 @@ function App() {
     const preset = presets.find(p => p.id === presetId);
     if (preset) {
       setCurrentPresetId(presetId);
-      setButtons(preset.buttons);
+      setPages(preset.pages);
+      setCurrentPageId(preset.pages[0]?.id || '');
       setTargets(preset.targets);
     }
   };
 
   // プリセット作成
   const handleCreatePreset = (name: string) => {
+    const defaultPageId = `page-${Date.now()}`;
     const newPreset: Preset = {
       id: `preset-${Date.now()}`,
       name,
-      buttons: [],
+      pages: [{
+        id: defaultPageId,
+        name: 'メイン',
+        buttons: []
+      }],
       targets: [{ id: 'default', name: 'Default', host: 'localhost', port: 9000, enabled: true }],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
     setPresets([...presets, newPreset]);
     setCurrentPresetId(newPreset.id);
-    setButtons([]);
+    setPages(newPreset.pages);
+    setCurrentPageId(defaultPageId);
     setTargets(newPreset.targets);
   };
 
@@ -422,7 +534,8 @@ function App() {
     // 削除したのが現在のプリセットの場合、別のプリセットに切り替え
     if (presetId === currentPresetId && filteredPresets.length > 0) {
       setCurrentPresetId(filteredPresets[0].id);
-      setButtons(filteredPresets[0].buttons);
+      setPages(filteredPresets[0].pages);
+      setCurrentPageId(filteredPresets[0].pages[0]?.id || '');
       setTargets(filteredPresets[0].targets);
     }
   };
@@ -463,22 +576,41 @@ function App() {
       try {
         const result = e.target?.result;
         if (typeof result === 'string') {
-          const importedPreset: Preset = JSON.parse(result);
+          const importedPreset: any = JSON.parse(result);
 
-          // 新しいIDを生成（重複を避ける）
-          const newPreset: Preset = {
-            ...importedPreset,
-            id: `preset-${Date.now()}`,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          };
+          // マイグレーション処理
+          let migratedPreset: Preset;
+          if ('buttons' in importedPreset && !('pages' in importedPreset)) {
+            // 旧形式 → 新形式
+            migratedPreset = {
+              ...importedPreset,
+              id: `preset-${Date.now()}`,
+              pages: [{
+                id: `page-${Date.now()}`,
+                name: 'メイン',
+                buttons: importedPreset.buttons || []
+              }],
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            };
+            delete migratedPreset.buttons;
+          } else {
+            // 新形式
+            migratedPreset = {
+              ...importedPreset,
+              id: `preset-${Date.now()}`,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            };
+          }
 
-          setPresets([...presets, newPreset]);
-          setCurrentPresetId(newPreset.id);
-          setButtons(newPreset.buttons);
-          setTargets(newPreset.targets);
+          setPresets([...presets, migratedPreset]);
+          setCurrentPresetId(migratedPreset.id);
+          setPages(migratedPreset.pages);
+          setCurrentPageId(migratedPreset.pages[0]?.id || '');
+          setTargets(migratedPreset.targets);
 
-          console.log(`プリセット「${newPreset.name}」をインポートしました。`);
+          console.log(`プリセット「${migratedPreset.name}」をインポートしました。`);
         }
       } catch (error) {
         console.error('インポートエラー:', error);
@@ -606,7 +738,7 @@ function App() {
       y: position.y,
     };
 
-    setButtons([...buttons, newButton]);
+    updateCurrentPageButtons([...buttons, newButton]);
     console.log('ボタンをペーストしました:', newButton.label);
   };
 
@@ -760,6 +892,18 @@ function App() {
       {/* ヘッダー部分 */}
       <header className={`app-header ${isFlashing ? 'flashing' : ''}`}>
         <h1>WebPon - OSC Pondashi</h1>
+
+        {/* ページタブ */}
+        {pages.length > 0 && currentPageId && (
+          <PageTabs
+            pages={pages}
+            currentPageId={currentPageId}
+            onSelectPage={handleSelectPage}
+            onCreatePage={handleCreatePage}
+            onDeletePage={handleDeletePage}
+            onRenamePage={handleRenamePage}
+          />
+        )}
 
         {/* モード切替ボタン */}
         <div className="mode-controls">

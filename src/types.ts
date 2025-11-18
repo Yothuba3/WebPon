@@ -32,11 +32,18 @@ export type AppMode = 'edit' | 'play';
 // 'edit' = 編集モード（ボタンの配置・設定を変更できる）
 // 'play' = 再生モード（ボタンを押してOSCを送信する）
 
+// ページ（1つのタブに対応するボタン配置）
+export interface Page {
+  id: string;              // ページを識別するためのID
+  name: string;            // ページ名（例: "メイン", "シーン1"）
+  buttons: PonButton[];    // このページのボタン配置
+}
+
 // プリセット（設定の保存パターン）
 export interface Preset {
   id: string;              // プリセットを識別するためのID
   name: string;            // プリセット名（例: "ライブ用", "練習用"）
-  buttons: PonButton[];    // 保存されたボタン配置
+  pages: Page[];           // 複数のページ（タブ）
   targets: OscTarget[];    // 保存されたOSC送信先設定
   createdAt: string;       // 作成日時（ISO 8601形式）
   updatedAt: string;       // 更新日時（ISO 8601形式）

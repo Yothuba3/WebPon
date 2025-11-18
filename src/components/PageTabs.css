@@ -1,0 +1,147 @@
+/* ============================================
+   ページタブのスタイル
+   ============================================ */
+
+.page-tabs {
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-color);
+  padding: 0.5rem 1rem 0 1rem;
+}
+
+.tabs-container {
+  display: flex;
+  gap: 0.25rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.tabs-container::-webkit-scrollbar {
+  height: 4px;
+}
+
+.tabs-container::-webkit-scrollbar-track {
+  background: var(--bg-tertiary);
+}
+
+.tabs-container::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+  border-radius: 2px;
+}
+
+/* タブ */
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  padding: 0.4rem 0.6rem;
+  min-width: 100px;
+  max-width: 200px;
+  position: relative;
+  transition: all 0.2s ease;
+}
+
+.tab:hover {
+  background: var(--bg-secondary);
+}
+
+.tab.active {
+  background: var(--bg-primary);
+  border-color: var(--accent-primary);
+  border-bottom-color: var(--bg-primary);
+  z-index: 1;
+}
+
+.tab-button {
+  flex: 1;
+  background: none;
+  border: none;
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.tab.active .tab-button {
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+/* タブアクション */
+.tab-actions {
+  display: none;
+  gap: 0.15rem;
+}
+
+.tab:hover .tab-actions {
+  display: flex;
+}
+
+.tab-action-btn {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  cursor: pointer;
+  padding: 0.15rem 0.25rem;
+  border-radius: 2px;
+  transition: all 0.15s ease;
+  line-height: 1;
+}
+
+.tab-action-btn:hover {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.delete-btn:hover {
+  color: var(--danger);
+  background: rgba(217, 75, 75, 0.1);
+}
+
+/* 名前変更 */
+.tab-rename {
+  flex: 1;
+}
+
+.rename-input {
+  width: 100%;
+  background: var(--bg-secondary);
+  border: 1px solid var(--accent-primary);
+  border-radius: 2px;
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  padding: 0.2rem 0.4rem;
+  outline: none;
+}
+
+/* 追加ボタン */
+.tab-add-btn {
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.4rem 0.8rem;
+  transition: all 0.2s ease;
+  user-select: none;
+}
+
+.tab-add-btn:hover {
+  background: var(--bg-secondary);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
