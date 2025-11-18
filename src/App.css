@@ -33,6 +33,12 @@
   flex-direction: column;
   gap: 0.5rem;
   user-select: none; /* ヘッダー内のテキスト選択を無効化 */
+  transition: background 0.15s ease-out;
+}
+
+/* OSC送信時のフラッシュ効果 */
+.app-header.flashing {
+  background: #ff4444 !important;
 }
 
 .app-header h1 {

@@ -14,7 +14,7 @@ export interface PonButton {
   height: number;          // ボタンの高さ（グリッド単位）
   color: string;           // ボタンの色
   oscAddress: string;      // 送信するOSCアドレス（例: "/button/1"）
-  oscValue: number;        // 送信するOSC値（例: 1）
+  oscValue: number | string; // 送信するOSC値（例: 1 または "Hello"）
   targetId?: string;       // 送信先のID（未指定の場合は全ての有効な送信先に送る）
 }
 

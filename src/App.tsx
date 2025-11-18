@@ -70,6 +70,9 @@ function App() {
   const [presets, setPresets] = useState<Preset[]>([]);
   const [currentPresetId, setCurrentPresetId] = useState<string>('');
 
+  // OSC送信フラッシュ効果
+  const [isFlashing, setIsFlashing] = useState(false);
+
   // --- 履歴管理 ---
 
   // ボタンが変更されるたびに履歴に追加
@@ -353,7 +356,7 @@ function App() {
     const position = findEmptyPosition(width, height);
 
     if (!position) {
-      alert('グリッドに空きスペースがありません。既存のボタンを削除するか、グリッドサイズを大きくしてください。');
+      console.warn('グリッドに空きスペースがありません。既存のボタンを削除するか、グリッドサイズを大きくしてください。');
       return;
     }
 
@@ -450,7 +453,6 @@ function App() {
       linkElement.click();
     } catch (error) {
       console.error('エクスポートエラー:', error);
-      alert('エクスポートに失敗しました。');
     }
   };
 
@@ -476,11 +478,11 @@ function App() {
           setButtons(newPreset.buttons);
           setTargets(newPreset.targets);
 
-          alert(`プリセット「${newPreset.name}」をインポートしました。`);
+          console.log(`プリセット「${newPreset.name}」をインポートしました。`);
         }
       } catch (error) {
         console.error('インポートエラー:', error);
-        alert('ファイルの読み込みに失敗しました。正しいJSON形式のプリセットファイルか確認してください。');
+        console.error('ファイルの読み込みに失敗しました。正しいJSON形式のプリセットファイルか確認してください。');
       }
     };
     reader.readAsText(file);
@@ -537,6 +539,10 @@ function App() {
 
         console.log(`✅ OSC送信: ${button.oscAddress} = ${button.oscValue} → ${target.name} (${target.host}:${target.port})`);
       });
+
+      // フラッシュ効果を発動
+      setIsFlashing(true);
+      setTimeout(() => setIsFlashing(false), 150); // 150ms後に元に戻す
     } catch (error) {
       console.error('OSC送信エラー:', error);
     }
@@ -588,7 +594,7 @@ function App() {
     }
 
     if (!position) {
-      alert('ペースト先に空きスペースがありません。既存のボタンを削除するか、グリッドサイズを大きくしてください。');
+      console.warn('ペースト先に空きスペースがありません。既存のボタンを削除するか、グリッドサイズを大きくしてください。');
       return;
     }
 
@@ -752,7 +758,7 @@ function App() {
   return (
     <div className="App">
       {/* ヘッダー部分 */}
-      <header className="app-header">
+      <header className={`app-header ${isFlashing ? 'flashing' : ''}`}>
         <h1>WebPon - OSC Pondashi</h1>
 
         {/* モード切替ボタン */}

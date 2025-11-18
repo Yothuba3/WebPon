@@ -35,19 +35,20 @@ export function PresetManager({
 
   // 新規プリセット作成
   const handleCreate = () => {
-    const name = prompt('新しいプリセット名を入力してください:', 'プリセット');
-    if (name && name.trim()) {
-      onCreatePreset(name.trim());
-    }
+    // デフォルト名で新規プリセットを作成
+    const defaultName = `新しいプリセット ${new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })}`;
+    onCreatePreset(defaultName);
+    setIsMenuOpen(false);
   };
 
   // プリセット削除
   const handleDelete = () => {
     if (presets.length <= 1) {
-      alert('最後のプリセットは削除できません。');
+      // 最後のプリセットは削除できない（何もしない）
       return;
     }
-    if (currentPreset && confirm(`プリセット "${currentPreset.name}" を削除しますか？`)) {
+    // 確認なしで削除（誤操作を防ぐため、1つしかないプリセットは削除不可にしている）
+    if (currentPreset) {
       onDeletePreset(currentPresetId);
       setIsMenuOpen(false);
     }

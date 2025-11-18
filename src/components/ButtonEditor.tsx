@@ -131,10 +131,25 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
         <div className="form-group">
           <label>OSC 値</label>
           <input
-            type="number"
+            type="text"
             value={oscValue}
-            onChange={(e) => setOscValue(Number(e.target.value))}
-            placeholder="1"
+            onChange={(e) => {
+              const val = e.target.value;
+              // 空文字の場合はそのまま保存（バックスペースで消せるように）
+              if (val === '') {
+                setOscValue('');
+                return;
+              }
+              // 数値として解釈できる場合は number 型で保存
+              const numVal = Number(val);
+              if (!isNaN(numVal) && val.trim() !== '') {
+                setOscValue(numVal);
+              } else {
+                // それ以外は文字列として保存
+                setOscValue(val);
+              }
+            }}
+            placeholder="例: 1 または Hello"
           />
         </div>
 
