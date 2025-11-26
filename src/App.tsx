@@ -3,6 +3,7 @@
 // ============================================
 import { useState, useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
+import JSZip from 'jszip'
 import './App.css'
 import { AppMode, PonButton, OscTarget, Preset, Page } from './types'
 import { GridButton } from './components/GridButton'
@@ -67,6 +68,9 @@ function App() {
     { id: 'default', name: 'Default', host: 'localhost', port: 9000, enabled: true }
   ]);
   const [showTargetSettings, setShowTargetSettings] = useState(false);
+
+  // 右クリック再送信設定
+  const [enableRightClickResend, setEnableRightClickResend] = useState(false);
 
   // プリセット管理
   const [presets, setPresets] = useState<Preset[]>([]);
@@ -164,7 +168,7 @@ function App() {
             buttons: preset.buttons || []
           }]
         };
-        delete migratedPreset.buttons;
+        delete (migratedPreset as any).buttons;
         return migratedPreset;
       }
       return preset;
@@ -498,7 +502,22 @@ function App() {
     const preset = presets.find(p => p.id === presetId);
     if (preset) {
       setCurrentPresetId(presetId);
-      setPages(preset.pages);
+
+      // トグルボタンの状態を初期化
+      const initializedPages = preset.pages.map(page => ({
+        ...page,
+        buttons: page.buttons.map(button => {
+          if (button.isToggle) {
+            return {
+              ...button,
+              toggleState: button.defaultToggleState ?? false
+            };
+          }
+          return button;
+        })
+      }));
+
+      setPages(initializedPages);
       setCurrentPageId(preset.pages[0]?.id || '');
       setTargets(preset.targets);
     }
@@ -549,79 +568,120 @@ function App() {
     ));
   };
 
-  // プリセットエクスポート
-  const handleExportPreset = (presetId: string) => {
+  // プリセットエクスポート（ZIP形式）
+  const handleExportPreset = async (presetId: string) => {
     const preset = presets.find(p => p.id === presetId);
     if (!preset) return;
 
     try {
-      const dataStr = JSON.stringify(preset, null, 2);
-      const dataUri = 'data:application/json;charset=utf-8,' + encodeURIComponent(dataStr);
+      // ZIPファイルを作成
+      const zip = new JSZip();
 
-      const exportFileDefaultName = `webpon-${preset.name}-${new Date().toISOString().split('T')[0]}.json`;
+      // preset.jsonを追加（UTF-8エンコーディング）
+      const presetJson = JSON.stringify(preset, null, 2);
+      zip.file('preset.json', presetJson);
 
+      // 将来的にassets/フォルダを追加可能
+      // zip.folder('assets');
+
+      // ZIPをBlobとして生成
+      const blob = await zip.generateAsync({
+        type: 'blob',
+        compression: 'DEFLATE',
+        compressionOptions: { level: 9 }
+      });
+
+      // ダウンロード
+      const exportFileDefaultName = `${preset.name}-${new Date().toISOString().split('T')[0]}.webpon`;
+      const url = URL.createObjectURL(blob);
       const linkElement = document.createElement('a');
-      linkElement.setAttribute('href', dataUri);
+      linkElement.setAttribute('href', url);
       linkElement.setAttribute('download', exportFileDefaultName);
       linkElement.click();
+
+      // メモリ解放
+      URL.revokeObjectURL(url);
+
+      console.log(`プリセット「${preset.name}」を${exportFileDefaultName}としてエクスポートしました。`);
     } catch (error) {
       console.error('エクスポートエラー:', error);
     }
   };
 
-  // プリセットインポート
-  const handleImportPreset = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const result = e.target?.result;
-        if (typeof result === 'string') {
-          const importedPreset: any = JSON.parse(result);
+  // プリセットインポート（ZIP形式対応）
+  const handleImportPreset = async (file: File) => {
+    try {
+      let importedPreset: any;
 
-          // マイグレーション処理
-          let migratedPreset: Preset;
-          if ('buttons' in importedPreset && !('pages' in importedPreset)) {
-            // 旧形式 → 新形式
-            migratedPreset = {
-              ...importedPreset,
-              id: `preset-${Date.now()}`,
-              pages: [{
-                id: `page-${Date.now()}`,
-                name: 'メイン',
-                buttons: importedPreset.buttons || []
-              }],
-              createdAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-            };
-            delete migratedPreset.buttons;
-          } else {
-            // 新形式
-            migratedPreset = {
-              ...importedPreset,
-              id: `preset-${Date.now()}`,
-              createdAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-            };
-          }
+      // 拡張子で判定
+      if (file.name.endsWith('.webpon')) {
+        // ZIP形式（.webpon）
+        const arrayBuffer = await file.arrayBuffer();
+        const zip = await JSZip.loadAsync(arrayBuffer);
 
-          setPresets([...presets, migratedPreset]);
-          setCurrentPresetId(migratedPreset.id);
-          setPages(migratedPreset.pages);
-          setCurrentPageId(migratedPreset.pages[0]?.id || '');
-          setTargets(migratedPreset.targets);
-
-          console.log(`プリセット「${migratedPreset.name}」をインポートしました。`);
+        // preset.jsonを読み込み
+        const presetFile = zip.file('preset.json');
+        if (!presetFile) {
+          console.error('インポートエラー: preset.jsonが見つかりません。');
+          return;
         }
-      } catch (error) {
-        console.error('インポートエラー:', error);
-        console.error('ファイルの読み込みに失敗しました。正しいJSON形式のプリセットファイルか確認してください。');
+
+        const presetJson = await presetFile.async('string');
+        importedPreset = JSON.parse(presetJson);
+
+        console.log('.webponファイルを読み込みました。');
+      } else if (file.name.endsWith('.json')) {
+        // 旧形式のJSON（後方互換性）
+        const text = await file.text();
+        importedPreset = JSON.parse(text);
+
+        console.log('JSONファイルを読み込みました（旧形式）。');
+      } else {
+        console.error('インポートエラー: サポートされていないファイル形式です。');
+        return;
       }
-    };
-    reader.readAsText(file);
+
+      // マイグレーション処理
+      let migratedPreset: Preset;
+      if ('buttons' in importedPreset && !('pages' in importedPreset)) {
+        // 旧形式 → 新形式
+        migratedPreset = {
+          ...importedPreset,
+          id: `preset-${Date.now()}`,
+          pages: [{
+            id: `page-${Date.now()}`,
+            name: 'メイン',
+            buttons: importedPreset.buttons || []
+          }],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        delete (migratedPreset as any).buttons;
+      } else {
+        // 新形式
+        migratedPreset = {
+          ...importedPreset,
+          id: `preset-${Date.now()}`,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+      }
+
+      setPresets([...presets, migratedPreset]);
+      setCurrentPresetId(migratedPreset.id);
+      setPages(migratedPreset.pages);
+      setCurrentPageId(migratedPreset.pages[0]?.id || '');
+      setTargets(migratedPreset.targets);
+
+      console.log(`プリセット「${migratedPreset.name}」をインポートしました。`);
+    } catch (error) {
+      console.error('インポートエラー:', error);
+      console.error('ファイルの読み込みに失敗しました。正しい形式のプリセットファイルか確認してください。');
+    }
   };
 
-  // OSCを送信する関数（Socket.IO版 - 複数送信先対応）
-  const sendOSC = (button: PonButton) => {
+  // OSCを送信する関数（Socket.IO版 - 複数送信先対応、トグル対応）
+  const sendOSC = (button: PonButton, forceCurrentState = false) => {
     if (!socket.current) {
       console.error('Socket.IOが初期化されていません');
       return;
@@ -633,6 +693,34 @@ function App() {
     }
 
     try {
+      let oscAddress: string;
+      let oscValue: number | string;
+
+      // トグルボタンの処理
+      if (button.isToggle) {
+        // 左クリック: 状態を反転
+        if (!forceCurrentState) {
+          button.toggleState = !button.toggleState;
+          // ボタンの状態を更新
+          updateButton(button);
+        }
+
+        // 現在の状態に応じてOSCアドレスと値を決定
+        if (button.toggleState) {
+          // ON状態
+          oscAddress = button.onOscAddress || button.oscAddress;
+          oscValue = button.onOscValue !== undefined ? button.onOscValue : button.oscValue;
+        } else {
+          // OFF状態
+          oscAddress = button.offOscAddress || button.oscAddress;
+          oscValue = button.offOscValue !== undefined ? button.offOscValue : button.oscValue;
+        }
+      } else {
+        // 通常ボタンの処理
+        oscAddress = button.oscAddress;
+        oscValue = button.oscValue;
+      }
+
       // 📚 複数送信先対応：
       // - button.targetIdが指定されている場合は、そのターゲットのみに送信
       // - 指定されていない場合は、有効なすべてのターゲットに送信
@@ -663,13 +751,14 @@ function App() {
       // 各ターゲットに対してOSCメッセージを送信
       targetList.forEach(target => {
         socket.current!.emit('osc', {
-          address: button.oscAddress,
-          value: button.oscValue,
+          address: oscAddress,
+          value: oscValue,
           host: target.host,
           port: target.port,
         });
 
-        console.log(`✅ OSC送信: ${button.oscAddress} = ${button.oscValue} → ${target.name} (${target.host}:${target.port})`);
+        const stateInfo = button.isToggle ? ` [${button.toggleState ? 'ON' : 'OFF'}]` : '';
+        console.log(`✅ OSC送信${stateInfo}: ${oscAddress} = ${oscValue} → ${target.name} (${target.host}:${target.port})`);
       });
 
       // フラッシュ効果を発動
@@ -1062,11 +1151,13 @@ function App() {
                   button={button}
                   mode={mode}
                   onDelete={() => deleteButton(button.id)}
-                  onOscSend={() => sendOSC(button)}
+                  onOscSend={() => sendOSC(button, false)}
+                  onRightClick={() => sendOSC(button, true)}
                   onEdit={() => setSelectedButton(button)}
                   onDragStart={() => handleDragStart(button)}
                   onDragEnd={handleDragEnd}
                   isDragging={draggingButton?.id === button.id}
+                  enableRightClickResend={enableRightClickResend}
                 />
               ))}
 
@@ -1107,6 +1198,8 @@ function App() {
           onUpdateTarget={updateTarget}
           onDeleteTarget={deleteTarget}
           onTestTarget={testTarget}
+          enableRightClickResend={enableRightClickResend}
+          onUpdateRightClickResend={setEnableRightClickResend}
         />
       )}
     </div>

@@ -182,7 +182,7 @@ export function PresetManager({
       <input
         ref={fileInputRef}
         type="file"
-        accept=".json"
+        accept=".webpon,.json"
         onChange={handleFileChange}
         style={{ display: 'none' }}
       />

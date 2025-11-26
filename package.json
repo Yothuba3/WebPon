@@ -16,6 +16,7 @@
   "dependencies": {
     "cors": "^2.8.5",
     "express": "^5.1.0",
+    "jszip": "^3.10.1",
     "osc": "^2.4.5",
     "osc-js": "^2.4.1",
     "react": "^18.3.1",

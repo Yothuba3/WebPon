@@ -13,11 +13,13 @@ interface GridButtonProps {
   button: PonButton;           // ボタンのデータ
   mode: 'edit' | 'play';       // 現在のモード
   onDelete?: () => void;       // ボタンを削除する時の関数
-  onOscSend?: () => void;      // OSCを送信する時の関数
+  onOscSend?: () => void;      // OSCを送信する時の関数（左クリック）
+  onRightClick?: () => void;   // 右クリック時の関数
   onEdit?: () => void;         // Editモードでクリックした時の関数
   onDragStart?: () => void;    // ドラッグ開始時の関数
   onDragEnd?: () => void;      // ドラッグ終了時の関数
   isDragging?: boolean;        // このボタンがドラッグ中かどうか
+  enableRightClickResend?: boolean; // 右クリック再送信が有効かどうか
 }
 
 export function GridButton({
@@ -25,11 +27,16 @@ export function GridButton({
   mode,
   onDelete,
   onOscSend,
+  onRightClick,
   onEdit,
   onDragStart,
   onDragEnd,
   isDragging = false,
+  enableRightClickResend = false,
 }: GridButtonProps) {
+
+  // トグルボタンがOFF状態の場合の暗さ調整
+  const isToggleOff = button.isToggle && !button.toggleState;
 
   // ボタンの位置とサイズをCSSで指定する
   // CSS Grid Layout を使って配置します
@@ -37,7 +44,11 @@ export function GridButton({
     gridColumn: `${button.x + 1} / span ${button.width}`,
     gridRow: `${button.y + 1} / span ${button.height}`,
     backgroundColor: button.color,
-    opacity: isDragging ? 0.5 : 1,  // ドラッグ中は半透明に
+    backgroundImage: button.backgroundImage ? `url(${button.backgroundImage})` : undefined,
+    backgroundSize: 'cover',
+    backgroundPosition: 'center',
+    opacity: isDragging ? 0.5 : (isToggleOff ? 0.5 : 1),  // ドラッグ中またはトグルOFF時は半透明に
+    filter: isToggleOff ? 'brightness(0.6)' : undefined,  // トグルOFF時は暗く
   };
 
   // ボタンがクリックされた時の処理
@@ -51,11 +62,21 @@ export function GridButton({
     }
   };
 
+  // 右クリックされた時の処理
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (mode === 'play' && enableRightClickResend && onRightClick) {
+      // Playモードで右クリック再送信が有効な場合、現在の状態を再送信
+      onRightClick();
+    }
+  };
+
   return (
     <div
-      className={`grid-button ${mode === 'edit' ? 'editable' : ''}`}
+      className={`grid-button ${mode === 'edit' ? 'editable' : ''} ${isToggleOff ? 'toggle-off' : ''}`}
       style={style}
       onClick={handleClick}
+      onContextMenu={handleContextMenu}
       draggable={mode === 'edit'}  // Editモードの時だけドラッグ可能
       onDragStart={(e) => {
         e.stopPropagation();
@@ -66,6 +87,13 @@ export function GridButton({
         onDragEnd?.();
       }}
     >
+      {/* トグルボタンのアイコン */}
+      {button.isToggle && (
+        <div className="toggle-indicator" title="トグルボタン">
+          🔄
+        </div>
+      )}
+
       {/* ボタンのラベル */}
       <span className="button-label">{button.label}</span>
 

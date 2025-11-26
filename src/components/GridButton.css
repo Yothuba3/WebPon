@@ -100,3 +100,35 @@
   font-family: 'Courier New', monospace;
   letter-spacing: 0;
 }
+
+/* トグルボタンOFF状態の斜線 */
+.grid-button.toggle-off::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(
+    to bottom right,
+    transparent calc(50% - 1px),
+    rgba(255, 255, 255, 0.5) calc(50% - 1px),
+    rgba(255, 255, 255, 0.5) calc(50% + 1px),
+    transparent calc(50% + 1px)
+  );
+  pointer-events: none;
+  border-radius: 2px;
+}
+
+/* トグルボタンのインジケーター */
+.toggle-indicator {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  font-size: 0.7rem;
+  opacity: 0.8;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  line-height: 1;
+  z-index: 1;
+}

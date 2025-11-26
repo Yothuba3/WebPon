@@ -1,7 +1,7 @@
 // ============================================
 // ボタン設定編集パネル
 // ============================================
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { PonButton } from '../types'
 import './ButtonEditor.css'
 
@@ -28,6 +28,63 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
   const [height, setHeight] = useState(button.height);
   const [oscAddress, setOscAddress] = useState(button.oscAddress);
   const [oscValue, setOscValue] = useState(button.oscValue);
+  const [backgroundImage, setBackgroundImage] = useState(button.backgroundImage || '');
+  const [isToggle, setIsToggle] = useState(button.isToggle || false);
+  const [defaultToggleState, setDefaultToggleState] = useState(button.defaultToggleState ?? false);
+  const [onOscAddress, setOnOscAddress] = useState(button.onOscAddress || '');
+  const [onOscValue, setOnOscValue] = useState<number | string>(button.onOscValue ?? '');
+  const [offOscAddress, setOffOscAddress] = useState(button.offOscAddress || '');
+  const [offOscValue, setOffOscValue] = useState<number | string>(button.offOscValue ?? '');
+
+  // ボタンが切り替わった際にローカルstateを更新
+  useEffect(() => {
+    setLabel(button.label);
+    setColor(button.color);
+    setWidth(button.width);
+    setHeight(button.height);
+    setOscAddress(button.oscAddress);
+    setOscValue(button.oscValue);
+    setBackgroundImage(button.backgroundImage || '');
+    setIsToggle(button.isToggle || false);
+    setDefaultToggleState(button.defaultToggleState ?? false);
+    setOnOscAddress(button.onOscAddress || '');
+    setOnOscValue(button.onOscValue ?? '');
+    setOffOscAddress(button.offOscAddress || '');
+    setOffOscValue(button.offOscValue ?? '');
+  }, [button]);
+
+  // 画像アップロード処理
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // 画像ファイルのみ受け入れ
+    if (!file.type.startsWith('image/')) {
+      console.error('画像ファイルを選択してください。');
+      return;
+    }
+
+    // ファイルサイズ制限（5MB）
+    if (file.size > 5 * 1024 * 1024) {
+      console.error('画像サイズは5MB以下にしてください。');
+      return;
+    }
+
+    // base64に変換
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const result = event.target?.result;
+      if (typeof result === 'string') {
+        setBackgroundImage(result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // 画像削除
+  const handleRemoveImage = () => {
+    setBackgroundImage('');
+  };
 
   // 保存ボタンを押した時の処理
   const handleSave = () => {
@@ -44,6 +101,15 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
       height: validHeight,
       oscAddress,
       oscValue,
+      backgroundImage: backgroundImage || undefined,  // 空文字の場合はundefined
+      // トグル設定
+      isToggle,
+      defaultToggleState: isToggle ? defaultToggleState : undefined,
+      toggleState: isToggle ? defaultToggleState : undefined, // 保存時は初期状態を設定
+      onOscAddress: isToggle ? onOscAddress : undefined,
+      onOscValue: isToggle ? onOscValue : undefined,
+      offOscAddress: isToggle ? offOscAddress : undefined,
+      offOscValue: isToggle ? offOscValue : undefined,
     };
     onUpdate(updatedButton);  // 親コンポーネントに変更を通知
     onClose();  // パネルを閉じる
@@ -151,6 +217,146 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
             }}
             placeholder="例: 1 または Hello"
           />
+        </div>
+
+        {/* トグル設定 */}
+        <div className="form-group">
+          <label>
+            <input
+              type="checkbox"
+              checked={isToggle}
+              onChange={(e) => setIsToggle(e.target.checked)}
+            />
+            トグルボタンとして使用
+          </label>
+        </div>
+
+        {isToggle && (
+          <div className="toggle-settings">
+            {/* 初期状態 */}
+            <div className="form-group">
+              <label>初期状態</label>
+              <div className="radio-group">
+                <label>
+                  <input
+                    type="radio"
+                    checked={defaultToggleState === false}
+                    onChange={() => setDefaultToggleState(false)}
+                  />
+                  OFF
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    checked={defaultToggleState === true}
+                    onChange={() => setDefaultToggleState(true)}
+                  />
+                  ON
+                </label>
+              </div>
+            </div>
+
+            {/* ON状態のOSC設定 */}
+            <div className="form-group">
+              <label>ON状態のOSCアドレス</label>
+              <input
+                type="text"
+                value={onOscAddress}
+                onChange={(e) => setOnOscAddress(e.target.value)}
+                placeholder="/light/on"
+              />
+            </div>
+
+            <div className="form-group">
+              <label>ON状態のOSC値</label>
+              <input
+                type="text"
+                value={onOscValue}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '') {
+                    setOnOscValue('');
+                    return;
+                  }
+                  const numVal = Number(val);
+                  if (!isNaN(numVal) && val.trim() !== '') {
+                    setOnOscValue(numVal);
+                  } else {
+                    setOnOscValue(val);
+                  }
+                }}
+                placeholder="1"
+              />
+            </div>
+
+            {/* OFF状態のOSC設定 */}
+            <div className="form-group">
+              <label>OFF状態のOSCアドレス</label>
+              <input
+                type="text"
+                value={offOscAddress}
+                onChange={(e) => setOffOscAddress(e.target.value)}
+                placeholder="/light/off"
+              />
+            </div>
+
+            <div className="form-group">
+              <label>OFF状態のOSC値</label>
+              <input
+                type="text"
+                value={offOscValue}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '') {
+                    setOffOscValue('');
+                    return;
+                  }
+                  const numVal = Number(val);
+                  if (!isNaN(numVal) && val.trim() !== '') {
+                    setOffOscValue(numVal);
+                  } else {
+                    setOffOscValue(val);
+                  }
+                }}
+                placeholder="0"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* 背景画像 */}
+        <div className="form-group">
+          <label>背景画像</label>
+          <div className="image-upload-group">
+            {backgroundImage ? (
+              <div className="image-preview">
+                <img src={backgroundImage} alt="背景画像" />
+                <button
+                  type="button"
+                  className="remove-image-btn"
+                  onClick={handleRemoveImage}
+                  title="画像を削除"
+                >
+                  ✕
+                </button>
+              </div>
+            ) : (
+              <label className="image-upload-label">
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleImageUpload}
+                  style={{ display: 'none' }}
+                />
+                <div className="upload-placeholder">
+                  📷 画像を選択
+                </div>
+              </label>
+            )}
+          </div>
+          <div className="info-hint">
+            PNG, JPG, GIF (最大5MB)
+          </div>
         </div>
 
         {/* 位置情報表示 */}

@@ -16,6 +16,16 @@ export interface PonButton {
   oscAddress: string;      // 送信するOSCアドレス（例: "/button/1"）
   oscValue: number | string; // 送信するOSC値（例: 1 または "Hello"）
   targetId?: string;       // 送信先のID（未指定の場合は全ての有効な送信先に送る）
+  backgroundImage?: string; // 背景画像（base64データURL）
+
+  // トグルボタン機能
+  isToggle?: boolean;                    // トグルボタンかどうか
+  toggleState?: boolean;                 // 現在のトグル状態 (true=ON, false=OFF)
+  defaultToggleState?: boolean;          // 初期状態 (true=ON, false=OFF)
+  onOscAddress?: string;                 // ON状態のOSCアドレス
+  onOscValue?: number | string;          // ON状態のOSC値
+  offOscAddress?: string;                // OFF状態のOSCアドレス
+  offOscValue?: number | string;         // OFF状態のOSC値
 }
 
 // OSC送信先の設定

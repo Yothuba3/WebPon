@@ -26,8 +26,6 @@ export function PageTabs({
   const [renamingId, setRenamingId] = useState<string>('');
   const [newName, setNewName] = useState('');
 
-  const currentPage = pages.find(p => p.id === currentPageId);
-
   // 新規ページ作成
   const handleCreate = () => {
     const defaultName = `ページ ${pages.length + 1}`;
