@@ -197,3 +197,21 @@
   white-space: nowrap;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
 }
+
+/* クリック時のフラッシュエフェクト */
+.grid-button.flashing {
+  background-color: #ff4444 !important;
+  box-shadow: 0 0 15px rgba(255, 68, 68, 0.8) !important;
+  animation: flashPulse 0.15s ease-out;
+}
+
+@keyframes flashPulse {
+  0% {
+    background-color: #ff4444;
+    box-shadow: 0 0 5px rgba(255, 68, 68, 0.5);
+  }
+  100% {
+    background-color: #ff4444;
+    box-shadow: 0 0 15px rgba(255, 68, 68, 0.8);
+  }
+}

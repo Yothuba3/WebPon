@@ -1,7 +1,7 @@
 // ============================================
 // グリッド上のボタンコンポーネント
 // ============================================
-import { CSSProperties } from 'react'
+import { CSSProperties, useState } from 'react'
 import { PonButton } from '../types'
 import './GridButton.css'
 
@@ -35,6 +35,9 @@ export function GridButton({
   enableRightClickResend = false,
 }: GridButtonProps) {
 
+  // クリック時のフラッシュ状態
+  const [isFlashing, setIsFlashing] = useState(false);
+
   // トグルボタンがOFF状態の場合の暗さ調整
   const isToggleOff = button.isToggle && !button.toggleState;
 
@@ -58,6 +61,9 @@ export function GridButton({
   const handleClick = () => {
     if (mode === 'play' && onOscSend) {
       // Playモード: OSCを送信
+      // フラッシュエフェクトを表示
+      setIsFlashing(true);
+      setTimeout(() => setIsFlashing(false), 150);
       onOscSend();
     } else if (mode === 'edit' && onEdit) {
       // Editモード: 編集パネルを開く
@@ -70,6 +76,9 @@ export function GridButton({
     e.preventDefault();
     if (mode === 'play' && enableRightClickResend && onRightClick) {
       // Playモードで右クリック再送信が有効な場合、現在の状態を再送信
+      // フラッシュエフェクトを表示
+      setIsFlashing(true);
+      setTimeout(() => setIsFlashing(false), 150);
       onRightClick();
     }
   };
@@ -81,6 +90,7 @@ export function GridButton({
     isToggleOff ? 'toggle-off' : '',
     button.isSequence ? 'sequence-button' : '',
     isSequenceRunning ? 'sequence-running' : '',
+    isFlashing ? 'flashing' : '',
   ].filter(Boolean).join(' ');
 
   return (
