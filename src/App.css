@@ -163,6 +163,24 @@
   border-color: var(--text-secondary);
 }
 
+/* LAN同期ボタン */
+.settings-button.sync-active {
+  border-color: #4CAF50;
+  background: rgba(76, 175, 80, 0.1);
+}
+
+.sync-badge {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.1rem 0.4rem;
+  font-size: 0.65rem;
+  font-weight: 700;
+  background: #4CAF50;
+  color: white;
+  border-radius: 2px;
+  letter-spacing: 0.5px;
+}
+
 /* Undo/Redoボタン */
 .undo-redo-buttons {
   display: flex;

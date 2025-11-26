@@ -79,3 +79,58 @@ export interface Preset {
   createdAt: string;       // 作成日時（ISO 8601形式）
   updatedAt: string;       // 更新日時（ISO 8601形式）
 }
+
+// ========================================
+// LAN同期機能の型定義
+// ========================================
+
+// 同期モード
+export type SyncMode = 'off' | 'host' | 'guest';
+// 'off' = 同期オフ（通常モード）
+// 'host' = ホストモード（サーバーとして他のクライアントに配信）
+// 'guest' = ゲストモード（ホストから設定を受信）
+
+// 接続中のクライアント情報
+export interface SyncClient {
+  id: string;              // クライアントのSocket.IO ID
+  name: string;            // クライアント名（デバイス名等）
+  connectedAt: string;     // 接続開始時刻（ISO 8601形式）
+}
+
+// 同期状態
+export interface SyncState {
+  mode: SyncMode;          // 現在の同期モード
+  roomCode: string;        // ルームコード（6桁の英数字）
+  isConnected: boolean;    // 接続中かどうか
+  clients: SyncClient[];   // 接続中のクライアント一覧（ホストのみ）
+  hostAddress: string;     // ホストのIPアドレス（ゲストのみ）
+  lastSyncAt?: string;     // 最後に同期した時刻（ISO 8601形式）
+}
+
+// 同期対象のアプリ状態
+export interface AppState {
+  pages: Page[];                      // 全ページ
+  targets: OscTarget[];               // OSC送信先設定
+  oscReceivePort: number;             // OSC受信ポート
+  enableRightClickResend: boolean;    // 右クリック再送信設定
+  currentPageId: string;              // 現在のページID
+}
+
+// 同期メッセージの種類
+export type SyncMessageType =
+  | 'full-sync'           // 全体の状態を同期
+  | 'page-update'         // ページの更新
+  | 'page-add'            // ページの追加
+  | 'page-delete'         // ページの削除
+  | 'button-update'       // ボタンの更新
+  | 'button-add'          // ボタンの追加
+  | 'button-delete'       // ボタンの削除
+  | 'targets-update'      // OSC送信先の更新
+  | 'settings-update';    // アプリ設定の更新
+
+// 同期メッセージ
+export interface SyncMessage {
+  type: SyncMessageType;   // メッセージの種類
+  data: any;               // メッセージのデータ（型は種類によって異なる）
+  timestamp: string;       // 送信時刻（ISO 8601形式）
+}

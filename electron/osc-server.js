@@ -15,6 +15,19 @@ const config = {
   oscReceivePort: 9001,   // OSC受信ポート（デフォルト）
 };
 
+// ルーム管理（LAN同期機能）
+const rooms = new Map(); // roomCode -> { host: socketId, guests: Set<socketId>, state: {} }
+
+// ランダムなルームコードを生成（6桁の英数字）
+function generateRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 紛らわしい文字を除外
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return code;
+}
+
 function startOSCServer() {
   return new Promise((resolve, reject) => {
     console.log('🚀 OSCサーバーを起動中...');
@@ -148,9 +161,195 @@ function startOSCServer() {
         }
       });
 
-      // 切断
+      // ========================================
+      // LAN同期機能のイベントハンドラ
+      // ========================================
+
+      // ルーム作成（ホスト）
+      socket.on('create-room', (data, callback) => {
+        console.log('🔄 create-roomイベントを受信しました:', data);
+        try {
+          const { deviceName, initialState } = data;
+
+          // 既に他のルームに参加している場合は離脱
+          for (const [code, room] of rooms.entries()) {
+            if (room.host === socket.id || room.guests.has(socket.id)) {
+              if (room.host === socket.id) {
+                // ホストが離脱する場合、ルームを削除
+                rooms.delete(code);
+                io.to(code).emit('room-closed');
+              } else {
+                // ゲストが離脱する場合、ゲストリストから削除
+                room.guests.delete(socket.id);
+                io.to(code).emit('guest-left', { guestId: socket.id });
+              }
+              socket.leave(code);
+            }
+          }
+
+          // 新しいルームコードを生成（既存と重複しないようにする）
+          let roomCode;
+          do {
+            roomCode = generateRoomCode();
+          } while (rooms.has(roomCode));
+
+          // ルームを作成
+          rooms.set(roomCode, {
+            host: socket.id,
+            hostName: deviceName || 'Host',
+            guests: new Set(),
+            state: initialState || {},
+            createdAt: new Date().toISOString()
+          });
+
+          socket.join(roomCode);
+          console.log(`🏠 ルーム作成: ${roomCode} (ホスト: ${socket.id})`);
+
+          callback({ success: true, roomCode });
+        } catch (error) {
+          console.error('❌ ルーム作成エラー:', error);
+          callback({ success: false, error: error.message });
+        }
+      });
+
+      // ルーム参加（ゲスト）
+      socket.on('join-room', (data, callback) => {
+        try {
+          const { roomCode, deviceName } = data;
+
+          // ルームが存在するか確認
+          if (!rooms.has(roomCode)) {
+            callback({ success: false, error: 'ルームが見つかりません' });
+            return;
+          }
+
+          const room = rooms.get(roomCode);
+
+          // 既に他のルームに参加している場合は離脱
+          for (const [code, r] of rooms.entries()) {
+            if (r.host === socket.id || r.guests.has(socket.id)) {
+              if (r.host === socket.id) {
+                // ホストが離脱する場合、ルームを削除
+                rooms.delete(code);
+                io.to(code).emit('room-closed');
+              } else {
+                // ゲストが離脱する場合、ゲストリストから削除
+                r.guests.delete(socket.id);
+                io.to(code).emit('guest-left', { guestId: socket.id });
+              }
+              socket.leave(code);
+            }
+          }
+
+          // ルームに参加
+          room.guests.add(socket.id);
+          socket.join(roomCode);
+
+          console.log(`👥 ゲスト参加: ${roomCode} (ゲスト: ${socket.id})`);
+
+          // ホストに新しいゲストを通知
+          io.to(room.host).emit('guest-joined', {
+            guestId: socket.id,
+            guestName: deviceName || 'Guest',
+            timestamp: new Date().toISOString()
+          });
+
+          // ゲストに現在の状態を送信
+          callback({
+            success: true,
+            state: room.state,
+            hostName: room.hostName
+          });
+        } catch (error) {
+          console.error('❌ ルーム参加エラー:', error);
+          callback({ success: false, error: error.message });
+        }
+      });
+
+      // 状態同期（ホストからゲストへ）
+      socket.on('sync-state', (data) => {
+        try {
+          const { roomCode, syncMessage } = data;
+
+          // ルームが存在し、送信者がホストであることを確認
+          if (!rooms.has(roomCode)) {
+            console.warn(`⚠️ 同期失敗: ルーム ${roomCode} が見つかりません`);
+            return;
+          }
+
+          const room = rooms.get(roomCode);
+          if (room.host !== socket.id) {
+            console.warn(`⚠️ 同期失敗: ${socket.id} はホストではありません`);
+            return;
+          }
+
+          // 状態を更新
+          if (syncMessage.type === 'full-sync') {
+            room.state = syncMessage.data;
+          } else {
+            // 部分的な更新の場合、マージ（簡易実装）
+            room.state = { ...room.state, ...syncMessage.data };
+          }
+
+          // 全ゲストに配信（ホスト自身を除く）
+          socket.to(roomCode).emit('state-synced', {
+            syncMessage,
+            timestamp: new Date().toISOString()
+          });
+
+          console.log(`🔄 状態同期: ${roomCode} (タイプ: ${syncMessage.type})`);
+        } catch (error) {
+          console.error('❌ 状態同期エラー:', error);
+        }
+      });
+
+      // ルーム離脱
+      socket.on('leave-room', (data) => {
+        try {
+          const { roomCode } = data;
+
+          if (!rooms.has(roomCode)) {
+            return;
+          }
+
+          const room = rooms.get(roomCode);
+
+          if (room.host === socket.id) {
+            // ホストが離脱する場合、ルームを削除
+            rooms.delete(roomCode);
+            io.to(roomCode).emit('room-closed');
+            console.log(`🏠 ルーム削除: ${roomCode}`);
+          } else if (room.guests.has(socket.id)) {
+            // ゲストが離脱する場合、ゲストリストから削除
+            room.guests.delete(socket.id);
+            io.to(roomCode).emit('guest-left', { guestId: socket.id });
+            console.log(`👋 ゲスト離脱: ${roomCode} (ゲスト: ${socket.id})`);
+          }
+
+          socket.leave(roomCode);
+        } catch (error) {
+          console.error('❌ ルーム離脱エラー:', error);
+        }
+      });
+
+      // 切断（自動クリーンアップ）
       socket.on('disconnect', () => {
         console.log('👋 クライアント切断:', socket.id);
+
+        // このクライアントが参加していたルームをクリーンアップ
+        for (const [roomCode, room] of rooms.entries()) {
+          if (room.host === socket.id) {
+            // ホストが切断した場合、ルームを削除
+            rooms.delete(roomCode);
+            io.to(roomCode).emit('room-closed');
+            console.log(`🏠 ルーム削除（ホスト切断）: ${roomCode}`);
+          } else if (room.guests.has(socket.id)) {
+            // ゲストが切断した場合、ゲストリストから削除
+            room.guests.delete(socket.id);
+            io.to(roomCode).emit('guest-left', { guestId: socket.id });
+            console.log(`👋 ゲスト離脱（切断）: ${roomCode}`);
+          }
+        }
       });
     });
 

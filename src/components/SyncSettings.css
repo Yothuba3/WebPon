@@ -1,0 +1,343 @@
+/* ============================================
+   LAN同期設定モーダル
+   ============================================ */
+
+/* オーバーレイ（背景の半透明黒） */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* モーダルコンテンツ */
+.modal-content {
+  background: #141920;
+  border: 1px solid #2a3441;
+  border-radius: 4px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  animation: slideUp 0.2s ease;
+}
+
+@keyframes slideUp {
+  from {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+/* モーダルヘッダー */
+.modal-header {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid #2a3441;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #1a1f28;
+  flex-shrink: 0;
+}
+
+.modal-header h2 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #d4d4d4;
+  letter-spacing: 0.5px;
+}
+
+.close-button {
+  background: transparent;
+  border: none;
+  color: #808080;
+  font-size: 1.2rem;
+  cursor: pointer;
+  padding: 0;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.2s ease;
+}
+
+.close-button:hover {
+  color: #d4d4d4;
+}
+
+/* モーダルボディ */
+.modal-body {
+  padding: 0.75rem 1rem;
+}
+
+.sync-settings {
+  max-width: 550px;
+  width: 90vw;
+  max-height: 75vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.sync-settings .modal-body {
+  overflow-y: auto;
+  flex: 1;
+}
+
+.settings-section {
+  margin-bottom: 1.25rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.settings-section:last-child {
+  border-bottom: none;
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+.settings-section h3 {
+  margin: 0 0 0.5rem 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #3a7ca5;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.help-text {
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.5);
+  margin: 0.25rem 0 0.5rem 0;
+  line-height: 1.4;
+}
+
+.warning-text {
+  font-size: 0.75rem;
+  color: #ff9800;
+  margin: 0.25rem 0 0 0;
+  line-height: 1.4;
+}
+
+/* デバイス名入力 */
+.device-name-input {
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  background: #0a0e14;
+  border: 1px solid #2a3441;
+  border-radius: 2px;
+  color: #d4d4d4;
+  font-size: 0.85rem;
+  transition: border-color 0.2s ease;
+}
+
+.device-name-input:focus {
+  outline: none;
+  border-color: #3a7ca5;
+  background: #0a0e14;
+}
+
+/* 同期状態表示 */
+.sync-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 2px;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.sync-status .status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ff5252;
+}
+
+.sync-status.connected .status-dot {
+  background: #4CAF50;
+  box-shadow: 0 0 8px rgba(76, 175, 80, 0.5);
+}
+
+/* 同期ボタン */
+.sync-button {
+  padding: 0.5rem 1rem;
+  border: none;
+  border-radius: 2px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  color: white;
+}
+
+.host-button {
+  background: linear-gradient(135deg, #3a7ca5 0%, #2d6a8f 100%);
+  width: 100%;
+}
+
+.host-button:hover {
+  background: linear-gradient(135deg, #4a8cb5 0%, #3d7a9f 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(58, 124, 165, 0.3);
+}
+
+.guest-button {
+  background: linear-gradient(135deg, #4CAF50 0%, #388E3C 100%);
+}
+
+.guest-button:hover:not(:disabled) {
+  background: linear-gradient(135deg, #5CBF60 0%, #48A043 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(76, 175, 80, 0.3);
+}
+
+.guest-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.leave-button {
+  background: linear-gradient(135deg, #f44336 0%, #d32f2f 100%);
+  width: 100%;
+}
+
+.leave-button:hover {
+  background: linear-gradient(135deg, #ff5444 0%, #e33f3f 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(244, 67, 54, 0.3);
+}
+
+/* ルーム参加コントロール */
+.join-room-controls {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.room-code-input {
+  flex: 1;
+  padding: 0.5rem;
+  background: #0a0e14;
+  border: 1px solid #2a3441;
+  border-radius: 2px;
+  color: #d4d4d4;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 2px;
+  text-align: center;
+  text-transform: uppercase;
+  transition: border-color 0.2s ease;
+}
+
+.room-code-input:focus {
+  outline: none;
+  border-color: #4CAF50;
+  background: #0a0e14;
+}
+
+.room-code-input::placeholder {
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 400;
+}
+
+/* ルーム情報表示 */
+.room-info {
+  background: rgba(255, 255, 255, 0.05);
+  padding: 0.75rem;
+  border-radius: 2px;
+}
+
+.room-code-display {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.room-code-display .label {
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.room-code-display .room-code {
+  font-size: 1.2rem;
+  font-weight: 700;
+  font-family: 'Courier New', monospace;
+  letter-spacing: 2px;
+  color: #4CAF50;
+  background: rgba(76, 175, 80, 0.1);
+  padding: 0.2rem 0.5rem;
+  border-radius: 2px;
+}
+
+.copy-button {
+  padding: 0.25rem 0.5rem;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 1rem;
+  transition: all 0.2s ease;
+}
+
+.copy-button:hover {
+  background: rgba(255, 255, 255, 0.2);
+  transform: scale(1.1);
+}
+
+/* クライアントリスト */
+.clients-list {
+  margin-top: 0.75rem;
+}
+
+.clients-list .label {
+  display: block;
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.6);
+  margin-bottom: 0.4rem;
+}
+
+.clients-list ul {
+  list-style: none;
+  padding: 0;
+  margin: 0.4rem 0 0 0;
+}
+
+.clients-list li {
+  padding: 0.4rem 0.5rem;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 2px;
+  margin-bottom: 0.2rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+}
+
+.clients-list .client-time {
+  font-size: 0.7rem;
+  color: rgba(255, 255, 255, 0.4);
+  font-family: 'Courier New', monospace;
+}

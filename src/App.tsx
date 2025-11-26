@@ -5,13 +5,14 @@ import { useState, useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
 import JSZip from 'jszip'
 import './App.css'
-import { AppMode, PonButton, OscTarget, Preset, Page, SequenceStep } from './types'
+import { AppMode, PonButton, OscTarget, Preset, Page, SequenceStep, SyncMode, SyncClient, SyncMessage } from './types'
 import { GridButton } from './components/GridButton'
 import { ButtonEditor } from './components/ButtonEditor'
 import { TargetSettings } from './components/TargetSettings'
 import { Settings } from './components/Settings'
 import { PresetManager } from './components/PresetManager'
 import { PageTabs } from './components/PageTabs'
+import { SyncSettings } from './components/SyncSettings'
 
 // 📚 React解説：
 // - useState: Reactの「状態管理」機能
@@ -70,6 +71,7 @@ function App() {
   ]);
   const [showTargetSettings, setShowTargetSettings] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showSyncSettings, setShowSyncSettings] = useState(false);
 
   // 右クリック再送信設定
   const [enableRightClickResend, setEnableRightClickResend] = useState(false);
@@ -89,9 +91,23 @@ function App() {
   // OSC送信フラッシュ効果
   const [isFlashing, setIsFlashing] = useState(false);
 
+  // LAN同期機能
+  const [syncMode, setSyncMode] = useState<SyncMode>('off');
+  const [syncRoomCode, setSyncRoomCode] = useState<string>('');
+  const [syncConnected, setSyncConnected] = useState(false);
+  const [syncClients, setSyncClients] = useState<SyncClient[]>([]);
+  const [deviceName, setDeviceName] = useState<string>('WebPon Client');
+  const syncModeRef = useRef<SyncMode>('off'); // 最新のsyncModeを参照するためのref
+
   // 現在のページを取得
   const currentPage = pages.find(p => p.id === currentPageId);
   const buttons = currentPage?.buttons || [];
+
+  // syncModeが変更されたらrefも更新
+  useEffect(() => {
+    syncModeRef.current = syncMode;
+    console.log('🔄 syncMode更新:', syncMode);
+  }, [syncMode]);
 
   // --- 履歴管理 ---
 
@@ -154,6 +170,42 @@ function App() {
     // OSC受信時
     socketClient.on('osc-received', (data: { address: string; args: any[] }) => {
       handleOscReceived(data.address, data.args);
+    });
+
+    // --- LAN同期機能のイベントハンドラ ---
+
+    // ルームが閉じられた（ホストが離脱）
+    socketClient.on('room-closed', () => {
+      console.log('🚪 ルームが閉じられました');
+      setSyncMode('off');
+      syncModeRef.current = 'off'; // refも更新
+      setSyncRoomCode('');
+      setSyncConnected(false);
+      setSyncClients([]);
+    });
+
+    // 新しいゲストが参加（ホストのみ受信）
+    socketClient.on('guest-joined', (data: { guestId: string; guestName: string; timestamp: string }) => {
+      console.log('👥 新しいゲストが参加:', data.guestName);
+      setSyncClients(prev => [
+        ...prev,
+        { id: data.guestId, name: data.guestName, connectedAt: data.timestamp }
+      ]);
+    });
+
+    // ゲストが離脱（ホストのみ受信）
+    socketClient.on('guest-left', (data: { guestId: string }) => {
+      console.log('👋 ゲストが離脱:', data.guestId);
+      setSyncClients(prev => prev.filter(client => client.id !== data.guestId));
+    });
+
+    // 状態が同期された（ゲストのみ受信）
+    socketClient.on('state-synced', (data: { syncMessage: SyncMessage; timestamp: string }) => {
+      console.log('📥 state-syncedイベントを受信:', data);
+      console.log('  - メッセージタイプ:', data.syncMessage.type);
+      console.log('  - データ:', data.syncMessage.data);
+      console.log('  - 現在のsyncMode:', syncMode);
+      handleSyncReceived(data.syncMessage);
     });
 
     // useRefに保存
@@ -421,11 +473,24 @@ function App() {
 
   // 現在のページのボタンを更新するヘルパー関数
   const updateCurrentPageButtons = (newButtons: PonButton[]) => {
-    setPages(pages.map(page =>
+    const updatedPages = pages.map(page =>
       page.id === currentPageId
         ? { ...page, buttons: newButtons }
         : page
-    ));
+    );
+    setPages(updatedPages);
+
+    // ホストモードの場合は配信
+    if (syncMode === 'host') {
+      const updatedPage = updatedPages.find(p => p.id === currentPageId);
+      if (updatedPage) {
+        broadcastState({
+          type: 'page-update',
+          data: updatedPage,
+          timestamp: new Date().toISOString()
+        });
+      }
+    }
   };
 
   // 新しいボタンを追加する関数
@@ -478,6 +543,15 @@ function App() {
     };
     setPages([...pages, newPage]);
     setCurrentPageId(newPage.id);
+
+    // ホストモードの場合は配信
+    if (syncMode === 'host') {
+      broadcastState({
+        type: 'page-add',
+        data: newPage,
+        timestamp: new Date().toISOString()
+      });
+    }
   };
 
   // ページ削除
@@ -494,20 +568,51 @@ function App() {
     if (pageId === currentPageId && filteredPages.length > 0) {
       setCurrentPageId(filteredPages[0].id);
     }
+
+    // ホストモードの場合は配信
+    if (syncMode === 'host') {
+      broadcastState({
+        type: 'page-delete',
+        data: { id: pageId },
+        timestamp: new Date().toISOString()
+      });
+    }
   };
 
   // ページ名変更
   const handleRenamePage = (pageId: string, newName: string) => {
-    setPages(pages.map(page =>
+    const updatedPages = pages.map(page =>
       page.id === pageId
         ? { ...page, name: newName }
         : page
-    ));
+    );
+    setPages(updatedPages);
+
+    // ホストモードの場合は配信
+    if (syncMode === 'host') {
+      const updatedPage = updatedPages.find(p => p.id === pageId);
+      if (updatedPage) {
+        broadcastState({
+          type: 'page-update',
+          data: updatedPage,
+          timestamp: new Date().toISOString()
+        });
+      }
+    }
   };
 
   // ページ切り替え
   const handleSelectPage = (pageId: string) => {
     setCurrentPageId(pageId);
+
+    // ホストモードの場合は配信
+    if (syncMode === 'host') {
+      broadcastState({
+        type: 'settings-update',
+        data: { currentPageId: pageId },
+        timestamp: new Date().toISOString()
+      });
+    }
   };
 
   // --- プリセット管理関数 ---
@@ -1097,17 +1202,47 @@ function App() {
       port: 9000,
       enabled: true,
     };
-    setTargets([...targets, newTarget]);
+    const updatedTargets = [...targets, newTarget];
+    setTargets(updatedTargets);
+
+    // ホストモードの場合は配信
+    if (syncMode === 'host') {
+      broadcastState({
+        type: 'targets-update',
+        data: updatedTargets,
+        timestamp: new Date().toISOString()
+      });
+    }
   };
 
   // 送信先を更新する関数
   const updateTarget = (updated: OscTarget) => {
-    setTargets(targets.map(t => t.id === updated.id ? updated : t));
+    const updatedTargets = targets.map(t => t.id === updated.id ? updated : t);
+    setTargets(updatedTargets);
+
+    // ホストモードの場合は配信
+    if (syncMode === 'host') {
+      broadcastState({
+        type: 'targets-update',
+        data: updatedTargets,
+        timestamp: new Date().toISOString()
+      });
+    }
   };
 
   // 送信先を削除する関数
   const deleteTarget = (id: string) => {
-    setTargets(targets.filter(t => t.id !== id));
+    const updatedTargets = targets.filter(t => t.id !== id);
+    setTargets(updatedTargets);
+
+    // ホストモードの場合は配信
+    if (syncMode === 'host') {
+      broadcastState({
+        type: 'targets-update',
+        data: updatedTargets,
+        timestamp: new Date().toISOString()
+      });
+    }
   };
 
   // 送信先のテスト（Ping）を実行する関数
@@ -1134,6 +1269,201 @@ function App() {
         resolve(response.success);
       });
     });
+  };
+
+  // --- LAN同期機能の関数 ---
+
+  // ルーム作成（ホストモード）
+  const createSyncRoom = () => {
+    console.log('🔄 ルーム作成を開始...');
+    console.log('Socket接続状態:', rtcConnected);
+    console.log('Socket.current:', socket.current ? '存在する' : 'null');
+
+    if (!socket.current || !rtcConnected) {
+      console.error('Socket.IOが接続されていません');
+      alert('Socket.IOが接続されていません。サーバーとの接続を確認してください。');
+      return;
+    }
+
+    const initialState = {
+      pages,
+      targets,
+      oscReceivePort,
+      enableRightClickResend,
+      currentPageId,
+    };
+
+    console.log('📤 create-roomイベントを送信中...', { deviceName, initialState });
+
+    socket.current.emit('create-room', {
+      deviceName,
+      initialState
+    }, (response: { success: boolean; roomCode?: string; error?: string }) => {
+      console.log('📥 サーバーからの応答:', response);
+      if (response.success && response.roomCode) {
+        console.log('🏠 ルーム作成成功:', response.roomCode);
+        setSyncMode('host');
+        syncModeRef.current = 'host'; // refも更新
+        setSyncRoomCode(response.roomCode);
+        setSyncConnected(true);
+        setSyncClients([]);
+      } else {
+        console.error('❌ ルーム作成失敗:', response.error);
+        alert(`ルーム作成失敗: ${response.error || '不明なエラー'}`);
+      }
+    });
+  };
+
+  // ルーム参加（ゲストモード）
+  const joinSyncRoom = (roomCode: string) => {
+    if (!socket.current || !rtcConnected) {
+      console.error('Socket.IOが接続されていません');
+      return;
+    }
+
+    socket.current.emit('join-room', {
+      roomCode,
+      deviceName
+    }, (response: { success: boolean; state?: any; hostName?: string; error?: string }) => {
+      if (response.success && response.state) {
+        console.log('👥 ルーム参加成功:', roomCode);
+
+        // まずsyncModeを設定（refも更新）
+        setSyncMode('guest');
+        syncModeRef.current = 'guest'; // refも更新
+
+        // ホストから受信した状態を適用
+        setPages(response.state.pages || []);
+        setTargets(response.state.targets || []);
+        setOscReceivePort(response.state.oscReceivePort || 9001);
+        setEnableRightClickResend(response.state.enableRightClickResend || false);
+        setCurrentPageId(response.state.currentPageId || '');
+
+        setSyncRoomCode(roomCode);
+        setSyncConnected(true);
+      } else {
+        console.error('❌ ルーム参加失敗:', response.error);
+      }
+    });
+  };
+
+  // ルーム離脱
+  const leaveSyncRoom = () => {
+    if (!socket.current || !syncRoomCode) return;
+
+    socket.current.emit('leave-room', { roomCode: syncRoomCode });
+
+    setSyncMode('off');
+    syncModeRef.current = 'off'; // refも更新
+    setSyncRoomCode('');
+    setSyncConnected(false);
+    setSyncClients([]);
+
+    console.log('👋 ルームから離脱しました');
+  };
+
+  // 状態を配信（ホストのみ）
+  const broadcastState = (syncMessage: SyncMessage) => {
+    const currentSyncMode = syncModeRef.current;
+    console.log('📤 broadcastState実行:', {
+      syncMode: currentSyncMode,
+      messageType: syncMessage.type,
+      hasSocket: !!socket.current,
+      roomCode: syncRoomCode
+    });
+
+    if (currentSyncMode !== 'host' || !socket.current || !syncRoomCode) {
+      console.warn('⚠️ 配信条件を満たしていません:', {
+        isHost: currentSyncMode === 'host',
+        hasSocket: !!socket.current,
+        hasRoomCode: !!syncRoomCode
+      });
+      return;
+    }
+
+    socket.current.emit('sync-state', {
+      roomCode: syncRoomCode,
+      syncMessage
+    });
+
+    console.log('✅ 状態を配信しました:', syncMessage.type);
+  };
+
+  // 同期メッセージを受信（ゲストのみ）
+  const handleSyncReceived = (syncMessage: SyncMessage) => {
+    const currentSyncMode = syncModeRef.current;
+    console.log('🔄 handleSyncReceived実行:', {
+      syncMode: currentSyncMode,
+      messageType: syncMessage.type,
+      data: syncMessage.data
+    });
+
+    if (currentSyncMode !== 'guest') {
+      console.warn('⚠️ ゲストモードではないため、同期をスキップします:', currentSyncMode);
+      return;
+    }
+
+    console.log('✅ ゲストモードのため、同期を実行します');
+
+    switch (syncMessage.type) {
+      case 'full-sync':
+        console.log('📦 全体同期を実行');
+        // 全体の状態を同期
+        setPages(syncMessage.data.pages || []);
+        setTargets(syncMessage.data.targets || []);
+        setOscReceivePort(syncMessage.data.oscReceivePort || 9001);
+        setEnableRightClickResend(syncMessage.data.enableRightClickResend || false);
+        setCurrentPageId(syncMessage.data.currentPageId || '');
+        break;
+
+      case 'page-update':
+        console.log('📝 ページ更新を実行:', syncMessage.data.id);
+        // ページの更新
+        setPages(prev => {
+          const updated = prev.map(page =>
+            page.id === syncMessage.data.id ? syncMessage.data : page
+          );
+          console.log('  - 更新前のページ数:', prev.length);
+          console.log('  - 更新後のページ数:', updated.length);
+          return updated;
+        });
+        break;
+
+      case 'page-add':
+        console.log('➕ ページ追加を実行');
+        // ページの追加
+        setPages(prev => [...prev, syncMessage.data]);
+        break;
+
+      case 'page-delete':
+        console.log('🗑️ ページ削除を実行');
+        // ページの削除
+        setPages(prev => prev.filter(page => page.id !== syncMessage.data.id));
+        break;
+
+      case 'targets-update':
+        console.log('🎯 送信先更新を実行');
+        // 送信先の更新
+        setTargets(syncMessage.data);
+        break;
+
+      case 'settings-update':
+        console.log('⚙️ 設定更新を実行');
+        // 設定の更新
+        if (syncMessage.data.oscReceivePort !== undefined) {
+          setOscReceivePort(syncMessage.data.oscReceivePort);
+        }
+        if (syncMessage.data.enableRightClickResend !== undefined) {
+          setEnableRightClickResend(syncMessage.data.enableRightClickResend);
+        }
+        if (syncMessage.data.currentPageId !== undefined) {
+          setCurrentPageId(syncMessage.data.currentPageId);
+        }
+        break;
+
+      default:
+        console.warn('⚠️ 未知のメッセージタイプ:', syncMessage.type);
+    }
   };
 
   // --- ドラッグ&ドロップ関連の関数 ---
@@ -1277,6 +1607,16 @@ function App() {
             <span className="status-dot"></span>
             Socket.IO {rtcConnected ? '接続済' : '未接続'}
           </div>
+
+          {/* LAN同期設定ボタン */}
+          <button
+            onClick={() => setShowSyncSettings(true)}
+            className={`settings-button ${syncConnected ? 'sync-active' : ''}`}
+            title="LAN同期設定"
+          >
+            🔄 LAN同期
+            {syncConnected && <span className="sync-badge">{syncMode === 'host' ? 'HOST' : 'GUEST'}</span>}
+          </button>
 
           {/* 送信先設定ボタン */}
           <button
@@ -1473,6 +1813,22 @@ function App() {
           onUpdateRightClickResend={setEnableRightClickResend}
           oscReceivePort={oscReceivePort}
           onUpdateOscReceivePort={setOscReceivePort}
+        />
+      )}
+
+      {/* LAN同期設定モーダル */}
+      {showSyncSettings && (
+        <SyncSettings
+          syncMode={syncMode}
+          syncRoomCode={syncRoomCode}
+          syncConnected={syncConnected}
+          syncClients={syncClients}
+          deviceName={deviceName}
+          onClose={() => setShowSyncSettings(false)}
+          onCreateRoom={createSyncRoom}
+          onJoinRoom={joinSyncRoom}
+          onLeaveRoom={leaveSyncRoom}
+          onUpdateDeviceName={setDeviceName}
         />
       )}
     </div>
