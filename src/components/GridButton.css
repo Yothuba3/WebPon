@@ -132,3 +132,68 @@
   line-height: 1;
   z-index: 1;
 }
+
+/* シーケンスボタンの特別な枠線 */
+.grid-button.sequence-button {
+  border: 3px dashed rgba(255, 255, 255, 0.6);
+  border-style: dashed;
+}
+
+.grid-button.sequence-button:hover {
+  border-color: rgba(255, 255, 255, 0.9);
+}
+
+/* シーケンスボタンのバッジ */
+.sequence-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  background: rgba(58, 124, 165, 0.9);
+  color: white;
+  font-size: 0.55rem;
+  font-weight: 700;
+  padding: 2px 4px;
+  border-radius: 2px;
+  line-height: 1;
+  z-index: 2;
+  pointer-events: none;
+  letter-spacing: 0.3px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+/* シーケンス実行中のアニメーション */
+.grid-button.sequence-running {
+  animation: sequencePulse 1s ease-in-out infinite;
+  border-color: #4CAF50;
+  border-width: 3px;
+}
+
+@keyframes sequencePulse {
+  0%, 100% {
+    border-color: #4CAF50;
+    box-shadow: 0 0 5px rgba(76, 175, 80, 0.5);
+  }
+  50% {
+    border-color: #81C784;
+    box-shadow: 0 0 15px rgba(76, 175, 80, 0.8);
+  }
+}
+
+/* シーケンス進捗表示 */
+.sequence-progress {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(0, 0, 0, 0.8);
+  color: #4CAF50;
+  padding: 4px 12px;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  font-weight: bold;
+  font-family: 'Courier New', monospace;
+  pointer-events: none;
+  z-index: 10;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}

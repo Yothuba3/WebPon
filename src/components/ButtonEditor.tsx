@@ -2,7 +2,7 @@
 // ボタン設定編集パネル
 // ============================================
 import { useState, useEffect } from 'react'
-import { PonButton } from '../types'
+import { PonButton, SequenceStep } from '../types'
 import './ButtonEditor.css'
 
 // 📚 React解説：
@@ -35,6 +35,12 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
   const [onOscValue, setOnOscValue] = useState<number | string>(button.onOscValue ?? '');
   const [offOscAddress, setOffOscAddress] = useState(button.offOscAddress || '');
   const [offOscValue, setOffOscValue] = useState<number | string>(button.offOscValue ?? '');
+  const [isSequence, setIsSequence] = useState(button.isSequence || false);
+  const [sequenceSteps, setSequenceSteps] = useState<SequenceStep[]>(button.sequenceSteps || []);
+  const [onSequenceSteps, setOnSequenceSteps] = useState<SequenceStep[]>(button.onSequenceSteps || []);
+  const [offSequenceSteps, setOffSequenceSteps] = useState<SequenceStep[]>(button.offSequenceSteps || []);
+  const [receiveOscEnabled, setReceiveOscEnabled] = useState(button.receiveOscEnabled || false);
+  const [receiveOscAddress, setReceiveOscAddress] = useState(button.receiveOscAddress || '');
 
   // ボタンが切り替わった際にローカルstateを更新
   useEffect(() => {
@@ -51,6 +57,12 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
     setOnOscValue(button.onOscValue ?? '');
     setOffOscAddress(button.offOscAddress || '');
     setOffOscValue(button.offOscValue ?? '');
+    setIsSequence(button.isSequence || false);
+    setSequenceSteps(button.sequenceSteps || []);
+    setOnSequenceSteps(button.onSequenceSteps || []);
+    setOffSequenceSteps(button.offSequenceSteps || []);
+    setReceiveOscEnabled(button.receiveOscEnabled || false);
+    setReceiveOscAddress(button.receiveOscAddress || '');
   }, [button]);
 
   // 画像アップロード処理
@@ -86,6 +98,38 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
     setBackgroundImage('');
   };
 
+  // シーケンスステップ管理関数
+  const addSequenceStep = (stepsArray: SequenceStep[], setter: (steps: SequenceStep[]) => void) => {
+    const newStep: SequenceStep = {
+      id: `step_${Date.now()}`,
+      oscAddress: '',
+      oscValue: '',
+      delayMs: 1000,
+      label: `Step ${stepsArray.length + 1}`,
+    };
+    setter([...stepsArray, newStep]);
+  };
+
+  const updateSequenceStep = (
+    stepsArray: SequenceStep[],
+    setter: (steps: SequenceStep[]) => void,
+    index: number,
+    field: keyof SequenceStep,
+    value: any
+  ) => {
+    const updated = [...stepsArray];
+    updated[index] = { ...updated[index], [field]: value };
+    setter(updated);
+  };
+
+  const deleteSequenceStep = (
+    stepsArray: SequenceStep[],
+    setter: (steps: SequenceStep[]) => void,
+    index: number
+  ) => {
+    setter(stepsArray.filter((_, i) => i !== index));
+  };
+
   // 保存ボタンを押した時の処理
   const handleSave = () => {
     // サイズの最小値チェック（最小1マス）
@@ -110,6 +154,14 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
       onOscValue: isToggle ? onOscValue : undefined,
       offOscAddress: isToggle ? offOscAddress : undefined,
       offOscValue: isToggle ? offOscValue : undefined,
+      // シーケンス設定
+      isSequence,
+      sequenceSteps: isSequence && !isToggle && sequenceSteps.length > 0 ? sequenceSteps : undefined,
+      onSequenceSteps: isSequence && isToggle && onSequenceSteps.length > 0 ? onSequenceSteps : undefined,
+      offSequenceSteps: isSequence && isToggle && offSequenceSteps.length > 0 ? offSequenceSteps : undefined,
+      // OSC受信設定
+      receiveOscEnabled,
+      receiveOscAddress: receiveOscEnabled ? receiveOscAddress : undefined,
     };
     onUpdate(updatedButton);  // 親コンポーネントに変更を通知
     onClose();  // パネルを閉じる
@@ -162,21 +214,65 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
             <div className="size-input">
               <span>幅:</span>
               <input
-                type="number"
+                type="text"
+                inputMode="numeric"
                 value={width}
-                onChange={(e) => setWidth(Number(e.target.value))}
-                min="1"
-                max="12"
+                onChange={(e) => {
+                  // 全角数字を半角に変換
+                  const value = e.target.value.replace(/[０-９]/g, (s) =>
+                    String.fromCharCode(s.charCodeAt(0) - 0xFEE0)
+                  );
+                  // 数字のみ許可（空文字も許可）
+                  if (value === '' || /^\d+$/.test(value)) {
+                    const num = value === '' ? 1 : Number(value);
+                    setWidth(Math.min(Math.max(num, 1), 12)); // 1-12の範囲に制限
+                  }
+                }}
+                onKeyDown={(e) => {
+                  // IMEが有効な場合は無視
+                  if (e.nativeEvent.isComposing) return;
+                  // 数字、Backspace、Delete、Tab、Arrow以外は無効化
+                  if (
+                    !/[0-9]/.test(e.key) &&
+                    !['Backspace', 'Delete', 'Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) &&
+                    !(e.ctrlKey || e.metaKey)
+                  ) {
+                    e.preventDefault();
+                  }
+                }}
+                style={{ imeMode: 'disabled' }}
               />
             </div>
             <div className="size-input">
               <span>高さ:</span>
               <input
-                type="number"
+                type="text"
+                inputMode="numeric"
                 value={height}
-                onChange={(e) => setHeight(Number(e.target.value))}
-                min="1"
-                max="8"
+                onChange={(e) => {
+                  // 全角数字を半角に変換
+                  const value = e.target.value.replace(/[０-９]/g, (s) =>
+                    String.fromCharCode(s.charCodeAt(0) - 0xFEE0)
+                  );
+                  // 数字のみ許可（空文字も許可）
+                  if (value === '' || /^\d+$/.test(value)) {
+                    const num = value === '' ? 1 : Number(value);
+                    setHeight(Math.min(Math.max(num, 1), 8)); // 1-8の範囲に制限
+                  }
+                }}
+                onKeyDown={(e) => {
+                  // IMEが有効な場合は無視
+                  if (e.nativeEvent.isComposing) return;
+                  // 数字、Backspace、Delete、Tab、Arrow以外は無効化
+                  if (
+                    !/[0-9]/.test(e.key) &&
+                    !['Backspace', 'Delete', 'Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) &&
+                    !(e.ctrlKey || e.metaKey)
+                  ) {
+                    e.preventDefault();
+                  }
+                }}
+                style={{ imeMode: 'disabled' }}
               />
             </div>
           </div>
@@ -324,6 +420,212 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
           </div>
         )}
 
+        {/* シーケンス設定 */}
+        <div className="form-group">
+          <label>
+            <input
+              type="checkbox"
+              checked={isSequence}
+              onChange={(e) => setIsSequence(e.target.checked)}
+            />
+            シーケンスボタンとして使用
+          </label>
+        </div>
+
+        {isSequence && (
+          <div className="sequence-settings">
+            {/* トグルと併用する場合の説明 */}
+            {isToggle && (
+              <div className="info-hint" style={{ marginBottom: '1rem' }}>
+                トグルモード：ON/OFF それぞれのシーケンスを設定できます
+              </div>
+            )}
+
+            {/* 通常モードまたはONシーケンス */}
+            <div className="sequence-group">
+              <h4>{isToggle ? 'ON シーケンス' : 'シーケンス設定'}</h4>
+              <div className="sequence-steps">
+                {(isToggle ? onSequenceSteps : sequenceSteps).map((step, index) => (
+                  <div key={step.id} className="sequence-step">
+                    <div className="step-header">
+                      <span className="step-number">Step {index + 1}</span>
+                      <button
+                        type="button"
+                        className="delete-step-btn"
+                        onClick={() => deleteSequenceStep(
+                          isToggle ? onSequenceSteps : sequenceSteps,
+                          isToggle ? setOnSequenceSteps : setSequenceSteps,
+                          index
+                        )}
+                        title="削除"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    <div className="step-inputs">
+                      <input
+                        type="text"
+                        placeholder="OSC Address"
+                        value={step.oscAddress}
+                        onChange={(e) => updateSequenceStep(
+                          isToggle ? onSequenceSteps : sequenceSteps,
+                          isToggle ? setOnSequenceSteps : setSequenceSteps,
+                          index,
+                          'oscAddress',
+                          e.target.value
+                        )}
+                      />
+                      <input
+                        type="text"
+                        placeholder="OSC Value"
+                        value={step.oscValue}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const numVal = Number(val);
+                          const value = !isNaN(numVal) && val.trim() !== '' ? numVal : val;
+                          updateSequenceStep(
+                            isToggle ? onSequenceSteps : sequenceSteps,
+                            isToggle ? setOnSequenceSteps : setSequenceSteps,
+                            index,
+                            'oscValue',
+                            value
+                          );
+                        }}
+                      />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="Delay (ms)"
+                        value={step.delayMs}
+                        onChange={(e) => {
+                          // 全角数字を半角に変換
+                          const value = e.target.value.replace(/[０-９]/g, (s) =>
+                            String.fromCharCode(s.charCodeAt(0) - 0xFEE0)
+                          );
+                          // 数字のみ許可（空文字も許可）
+                          if (value === '' || /^\d+$/.test(value)) {
+                            const num = value === '' ? 0 : Number(value);
+                            updateSequenceStep(
+                              isToggle ? onSequenceSteps : sequenceSteps,
+                              isToggle ? setOnSequenceSteps : setSequenceSteps,
+                              index,
+                              'delayMs',
+                              num
+                            );
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          // IMEが有効な場合は無視
+                          if (e.nativeEvent.isComposing) return;
+                          // 数字、Backspace、Delete、Tab、Arrow以外は無効化
+                          if (
+                            !/[0-9]/.test(e.key) &&
+                            !['Backspace', 'Delete', 'Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) &&
+                            !(e.ctrlKey || e.metaKey)
+                          ) {
+                            e.preventDefault();
+                          }
+                        }}
+                        style={{ imeMode: 'disabled' }}
+                      />
+                    </div>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="add-step-btn"
+                  onClick={() => addSequenceStep(
+                    isToggle ? onSequenceSteps : sequenceSteps,
+                    isToggle ? setOnSequenceSteps : setSequenceSteps
+                  )}
+                >
+                  ➕ ステップを追加
+                </button>
+              </div>
+            </div>
+
+            {/* OFFシーケンス（トグルモードのみ） */}
+            {isToggle && (
+              <div className="sequence-group">
+                <h4>OFF シーケンス</h4>
+                <div className="sequence-steps">
+                  {offSequenceSteps.map((step, index) => (
+                    <div key={step.id} className="sequence-step">
+                      <div className="step-header">
+                        <span className="step-number">Step {index + 1}</span>
+                        <button
+                          type="button"
+                          className="delete-step-btn"
+                          onClick={() => deleteSequenceStep(offSequenceSteps, setOffSequenceSteps, index)}
+                          title="削除"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                      <div className="step-inputs">
+                        <input
+                          type="text"
+                          placeholder="OSC Address"
+                          value={step.oscAddress}
+                          onChange={(e) => updateSequenceStep(offSequenceSteps, setOffSequenceSteps, index, 'oscAddress', e.target.value)}
+                        />
+                        <input
+                          type="text"
+                          placeholder="OSC Value"
+                          value={step.oscValue}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const numVal = Number(val);
+                            const value = !isNaN(numVal) && val.trim() !== '' ? numVal : val;
+                            updateSequenceStep(offSequenceSteps, setOffSequenceSteps, index, 'oscValue', value);
+                          }}
+                        />
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="Delay (ms)"
+                          value={step.delayMs}
+                          onChange={(e) => {
+                            // 全角数字を半角に変換
+                            const value = e.target.value.replace(/[０-９]/g, (s) =>
+                              String.fromCharCode(s.charCodeAt(0) - 0xFEE0)
+                            );
+                            // 数字のみ許可（空文字も許可）
+                            if (value === '' || /^\d+$/.test(value)) {
+                              const num = value === '' ? 0 : Number(value);
+                              updateSequenceStep(offSequenceSteps, setOffSequenceSteps, index, 'delayMs', num);
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            // IMEが有効な場合は無視
+                            if (e.nativeEvent.isComposing) return;
+                            // 数字、Backspace、Delete、Tab、Arrow以外は無効化
+                            if (
+                              !/[0-9]/.test(e.key) &&
+                              !['Backspace', 'Delete', 'Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) &&
+                              !(e.ctrlKey || e.metaKey)
+                            ) {
+                              e.preventDefault();
+                            }
+                          }}
+                          style={{ imeMode: 'disabled' }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="add-step-btn"
+                    onClick={() => addSequenceStep(offSequenceSteps, setOffSequenceSteps)}
+                  >
+                    ➕ ステップを追加
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* 背景画像 */}
         <div className="form-group">
           <label>背景画像</label>
@@ -358,6 +660,33 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
             PNG, JPG, GIF (最大5MB)
           </div>
         </div>
+
+        {/* OSC受信設定 */}
+        <div className="form-group">
+          <label>
+            <input
+              type="checkbox"
+              checked={receiveOscEnabled}
+              onChange={(e) => setReceiveOscEnabled(e.target.checked)}
+            />
+            OSC受信を有効化
+          </label>
+        </div>
+
+        {receiveOscEnabled && (
+          <div className="form-group">
+            <label>受信OSCアドレス</label>
+            <input
+              type="text"
+              value={receiveOscAddress}
+              onChange={(e) => setReceiveOscAddress(e.target.value)}
+              placeholder="/receive/button"
+            />
+            <div className="info-hint">
+              このアドレスでOSCを受信すると、値に応じてボタンが動作します
+            </div>
+          </div>
+        )}
 
         {/* 位置情報表示 */}
         <div className="info-group">

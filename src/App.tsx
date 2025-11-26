@@ -5,10 +5,11 @@ import { useState, useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
 import JSZip from 'jszip'
 import './App.css'
-import { AppMode, PonButton, OscTarget, Preset, Page } from './types'
+import { AppMode, PonButton, OscTarget, Preset, Page, SequenceStep } from './types'
 import { GridButton } from './components/GridButton'
 import { ButtonEditor } from './components/ButtonEditor'
 import { TargetSettings } from './components/TargetSettings'
+import { Settings } from './components/Settings'
 import { PresetManager } from './components/PresetManager'
 import { PageTabs } from './components/PageTabs'
 
@@ -68,9 +69,18 @@ function App() {
     { id: 'default', name: 'Default', host: 'localhost', port: 9000, enabled: true }
   ]);
   const [showTargetSettings, setShowTargetSettings] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
 
   // 右クリック再送信設定
   const [enableRightClickResend, setEnableRightClickResend] = useState(false);
+
+  // OSC受信ポート設定
+  const [oscReceivePort, setOscReceivePort] = useState(9001);
+
+  // シーケンス実行管理
+  const [executingSequenceId, setExecutingSequenceId] = useState<string | null>(null);
+  const cancelSequenceRef = useRef(false);
+  const sequenceTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   // プリセット管理
   const [presets, setPresets] = useState<Preset[]>([]);
@@ -139,6 +149,11 @@ function App() {
     socketClient.on('connect_error', (error: Error) => {
       console.error('Socket.IO接続エラー:', error);
       setRtcConnected(false);
+    });
+
+    // OSC受信時
+    socketClient.on('osc-received', (data: { address: string; args: any[] }) => {
+      handleOscReceived(data.address, data.args);
     });
 
     // useRefに保存
@@ -680,7 +695,203 @@ function App() {
     }
   };
 
-  // OSCを送信する関数（Socket.IO版 - 複数送信先対応、トグル対応）
+  // OSC受信値を真偽値に変換する関数
+  const oscValueToBoolean = (args: any[]): boolean => {
+    if (!args || args.length === 0) return true; // 引数なしは真とみなす
+
+    const firstArg = args[0];
+    const value = firstArg.value !== undefined ? firstArg.value : firstArg;
+
+    // 数値の場合
+    if (typeof value === 'number') {
+      return value !== 0;
+    }
+
+    // 真偽値の場合
+    if (typeof value === 'boolean') {
+      return value;
+    }
+
+    // 文字列の場合
+    if (typeof value === 'string') {
+      const lower = value.toLowerCase();
+      return lower === 'true' || lower === '1' || lower === 'on';
+    }
+
+    // その他は真とみなす
+    return true;
+  };
+
+  // OSC受信ハンドラー
+  const handleOscReceived = (address: string, args: any[]) => {
+    console.log(`📥 OSC受信処理: ${address}`, args);
+
+    // 現在のページのボタンから該当するボタンを探す
+    const currentPage = pages.find(p => p.id === currentPageId);
+    if (!currentPage) return;
+
+    const matchingButtons = currentPage.buttons.filter(
+      button => button.receiveOscEnabled && button.receiveOscAddress === address
+    );
+
+    if (matchingButtons.length === 0) {
+      console.log(`  → マッチするボタンなし`);
+      return;
+    }
+
+    // 受信した値を真偽値に変換
+    const receivedValue = oscValueToBoolean(args);
+    console.log(`  → マッチ: ${matchingButtons.length}個のボタン, 値: ${receivedValue}`);
+
+    // マッチしたボタンそれぞれに対して処理
+    matchingButtons.forEach(button => {
+      // フラッシュ効果
+      setIsFlashing(true);
+      setTimeout(() => setIsFlashing(false), 150);
+
+      // ボタンのタイプに応じた処理
+      if (button.isSequence) {
+        // シーケンスボタン
+        if (receivedValue) {
+          // 真の場合は実行（既に実行中でなければ）
+          if (executingSequenceId !== button.id) {
+            console.log(`  → シーケンス実行: ${button.label}`);
+            sendOSC(button, false);
+          }
+        } else {
+          // 偽の場合はキャンセル
+          if (executingSequenceId === button.id) {
+            console.log(`  → シーケンスキャンセル: ${button.label}`);
+            cancelSequence(button.id);
+          }
+        }
+      } else if (button.isToggle) {
+        // トグルボタン
+        const newToggleState = receivedValue;
+        if (button.toggleState !== newToggleState) {
+          console.log(`  → トグル状態更新: ${button.label} → ${newToggleState ? 'ON' : 'OFF'}`);
+          const updatedButton = { ...button, toggleState: newToggleState };
+          updateButton(updatedButton);
+        }
+      } else {
+        // 通常ボタン
+        if (receivedValue) {
+          console.log(`  → OSC送信: ${button.label}`);
+          sendOSC(button, false);
+        }
+      }
+    });
+  };
+
+  // シーケンス用のdelay関数
+  const delay = (ms: number) => new Promise(resolve => {
+    sequenceTimeoutRef.current = setTimeout(resolve, ms);
+  });
+
+  // シーケンスを実行する関数
+  const executeSequence = async (button: PonButton, steps: SequenceStep[]) => {
+    if (!socket.current) {
+      console.error('Socket.IOが初期化されていません');
+      return false;
+    }
+
+    if (!steps || steps.length === 0) {
+      console.log('シーケンスステップが空です');
+      return true;
+    }
+
+    // シーケンス開始
+    setExecutingSequenceId(button.id);
+    cancelSequenceRef.current = false;
+
+    try {
+      for (let i = 0; i < steps.length; i++) {
+        // キャンセルチェック
+        if (cancelSequenceRef.current) {
+          console.log('❌ シーケンスがキャンセルされました');
+          return false;
+        }
+
+        const step = steps[i];
+
+        // 現在のステップを更新
+        const updatedButton = {
+          ...button,
+          currentSequenceStep: i,
+        };
+        updateButton(updatedButton);
+
+        // OSC送信
+        const enabledTargets = targets.filter(t => t.enabled);
+        if (enabledTargets.length === 0) {
+          console.error('有効な送信先がありません');
+          return false;
+        }
+
+        for (const target of enabledTargets) {
+          socket.current!.emit('osc', {
+            address: step.oscAddress,
+            value: step.oscValue,
+            host: target.host,
+            port: target.port
+          });
+          console.log(`✅ OSC送信 [Step ${i + 1}/${steps.length}]: ${step.oscAddress} = ${step.oscValue} → ${target.name}`);
+        }
+
+        // フラッシュ効果
+        setIsFlashing(true);
+        setTimeout(() => setIsFlashing(false), 100);
+
+        // 待機（最後のステップでも待機する）
+        if (step.delayMs > 0) {
+          await delay(step.delayMs);
+        }
+      }
+
+      console.log(`✅ シーケンス完了: ${steps.length}ステップ実行`);
+      return true;
+    } catch (error) {
+      console.error('シーケンス実行エラー:', error);
+      return false;
+    } finally {
+      // クリーンアップ
+      cancelSequenceRef.current = false;
+      setExecutingSequenceId(null);
+      const finalButton = {
+        ...button,
+        isSequenceRunning: false,
+        currentSequenceStep: undefined,
+      };
+      updateButton(finalButton);
+    }
+  };
+
+  // シーケンスをキャンセルする関数
+  const cancelSequence = (buttonId: string) => {
+    cancelSequenceRef.current = true;
+    if (sequenceTimeoutRef.current) {
+      clearTimeout(sequenceTimeoutRef.current);
+      sequenceTimeoutRef.current = null;
+    }
+    // 即座に実行状態をクリア
+    setExecutingSequenceId(null);
+
+    // ボタンの実行中フラグもクリア
+    const currentPage = pages.find(p => p.id === currentPageId);
+    if (currentPage) {
+      const targetButton = currentPage.buttons.find(b => b.id === buttonId);
+      if (targetButton) {
+        const clearedButton = {
+          ...targetButton,
+          isSequenceRunning: false,
+          currentSequenceStep: undefined,
+        };
+        updateButton(clearedButton);
+      }
+    }
+  };
+
+  // OSCを送信する関数（Socket.IO版 - 複数送信先対応、トグル対応、シーケンス対応）
   const sendOSC = (button: PonButton, forceCurrentState = false) => {
     if (!socket.current) {
       console.error('Socket.IOが初期化されていません');
@@ -692,11 +903,55 @@ function App() {
       return;
     }
 
+    // シーケンスボタンの処理
+    if (button.isSequence) {
+      // すでに実行中の場合はキャンセル
+      if (executingSequenceId === button.id) {
+        console.log('🛑 シーケンスをキャンセルします');
+        cancelSequence(button.id);
+        return;
+      }
+
+      // シーケンス実行
+      let stepsToExecute: SequenceStep[] | undefined;
+
+      // トグルモードの場合
+      if (button.isToggle) {
+        // 状態を反転（forceCurrentStateの場合は反転しない）
+        if (!forceCurrentState) {
+          button.toggleState = !button.toggleState;
+          updateButton(button);
+        }
+
+        // 現在の状態に応じたシーケンスを選択
+        stepsToExecute = button.toggleState ? button.onSequenceSteps : button.offSequenceSteps;
+        console.log(`🔄 トグルシーケンス実行: ${button.toggleState ? 'ON' : 'OFF'}シーケンス`);
+      } else {
+        // 通常のシーケンスモード
+        stepsToExecute = button.sequenceSteps;
+      }
+
+      if (stepsToExecute && stepsToExecute.length > 0) {
+        // 実行中フラグを設定
+        const executingButton = {
+          ...button,
+          isSequenceRunning: true,
+        };
+        updateButton(executingButton);
+
+        // 非同期でシーケンス実行
+        executeSequence(executingButton, stepsToExecute);
+      } else {
+        console.warn('⚠️ シーケンスステップが設定されていません');
+      }
+      return;
+    }
+
     try {
       let oscAddress: string;
       let oscValue: number | string;
 
-      // トグルボタンの処理
+      // トグルボタンの処理（シーケンスでない場合）
       if (button.isToggle) {
         // 左クリック: 状態を反転
         if (!forceCurrentState) {
@@ -1029,7 +1284,16 @@ function App() {
             className="settings-button"
             title="OSC送信先設定"
           >
-            ⚙️ 送信先設定
+            📡 送信先設定
+          </button>
+
+          {/* 設定ボタン */}
+          <button
+            onClick={() => setShowSettings(true)}
+            className="settings-button"
+            title="設定"
+          >
+            ⚙️ 設定
           </button>
 
           {/* Editモードの時だけ「ボタン追加」を表示 */}
@@ -1198,8 +1462,17 @@ function App() {
           onUpdateTarget={updateTarget}
           onDeleteTarget={deleteTarget}
           onTestTarget={testTarget}
+        />
+      )}
+
+      {/* 設定モーダル */}
+      {showSettings && (
+        <Settings
+          onClose={() => setShowSettings(false)}
           enableRightClickResend={enableRightClickResend}
           onUpdateRightClickResend={setEnableRightClickResend}
+          oscReceivePort={oscReceivePort}
+          onUpdateOscReceivePort={setOscReceivePort}
         />
       )}
     </div>

@@ -26,6 +26,27 @@ export interface PonButton {
   onOscValue?: number | string;          // ON状態のOSC値
   offOscAddress?: string;                // OFF状態のOSCアドレス
   offOscValue?: number | string;         // OFF状態のOSC値
+
+  // シーケンスボタン機能
+  isSequence?: boolean;                  // シーケンスボタンかどうか
+  sequenceSteps?: SequenceStep[];        // 通常モード用のステップ配列
+  onSequenceSteps?: SequenceStep[];      // トグルON時のステップ配列
+  offSequenceSteps?: SequenceStep[];     // トグルOFF時のステップ配列
+  isSequenceRunning?: boolean;           // シーケンス実行中フラグ（一時的）
+  currentSequenceStep?: number;          // 現在のステップ番号（一時的）
+
+  // OSC受信機能
+  receiveOscEnabled?: boolean;           // OSC受信を有効にするか
+  receiveOscAddress?: string;            // 受信用OSCアドレス
+}
+
+// シーケンスステップの設定
+export interface SequenceStep {
+  id: string;              // ステップを識別するためのID
+  oscAddress: string;      // このステップで送信するOSCアドレス
+  oscValue: number | string; // このステップで送信するOSC値
+  delayMs: number;         // このステップ実行後の待機時間（ミリ秒）
+  label?: string;          // ステップの表示名（オプション）
 }
 
 // OSC送信先の設定

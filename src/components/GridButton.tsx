@@ -38,6 +38,9 @@ export function GridButton({
   // トグルボタンがOFF状態の場合の暗さ調整
   const isToggleOff = button.isToggle && !button.toggleState;
 
+  // シーケンス実行中かどうか
+  const isSequenceRunning = button.isSequenceRunning || false;
+
   // ボタンの位置とサイズをCSSで指定する
   // CSS Grid Layout を使って配置します
   const style: CSSProperties = {
@@ -71,9 +74,18 @@ export function GridButton({
     }
   };
 
+  // クラス名の組み立て
+  const classNames = [
+    'grid-button',
+    mode === 'edit' ? 'editable' : '',
+    isToggleOff ? 'toggle-off' : '',
+    button.isSequence ? 'sequence-button' : '',
+    isSequenceRunning ? 'sequence-running' : '',
+  ].filter(Boolean).join(' ');
+
   return (
     <div
-      className={`grid-button ${mode === 'edit' ? 'editable' : ''} ${isToggleOff ? 'toggle-off' : ''}`}
+      className={classNames}
       style={style}
       onClick={handleClick}
       onContextMenu={handleContextMenu}
@@ -94,8 +106,31 @@ export function GridButton({
         </div>
       )}
 
+      {/* シーケンスボタンのバッジ（Playモードのみ表示） */}
+      {button.isSequence && mode === 'play' && (
+        <div className="sequence-badge" title="シーケンスボタン">
+          SEQ
+        </div>
+      )}
+
       {/* ボタンのラベル */}
       <span className="button-label">{button.label}</span>
+
+      {/* シーケンス実行中の進捗表示 */}
+      {isSequenceRunning && button.currentSequenceStep !== undefined && (
+        <div className="sequence-progress">
+          Step {button.currentSequenceStep + 1}
+          {button.isToggle && button.sequenceSteps && (
+            <span>/{button.toggleState ?
+              (button.onSequenceSteps?.length || 0) :
+              (button.offSequenceSteps?.length || 0)
+            }</span>
+          )}
+          {!button.isToggle && button.sequenceSteps && (
+            <span>/{button.sequenceSteps.length}</span>
+          )}
+        </div>
+      )}
 
       {/* Editモードの時だけ表示される編集ボタン */}
       {mode === 'edit' && (

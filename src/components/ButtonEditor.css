@@ -345,3 +345,114 @@
   gap: 0.3rem;
   cursor: pointer;
 }
+
+/* シーケンス設定 */
+.sequence-settings {
+  background: #0f1419;
+  padding: 0.75rem;
+  border-radius: 4px;
+  margin-top: 0.5rem;
+}
+
+.sequence-group {
+  margin-bottom: 1rem;
+}
+
+.sequence-group:last-child {
+  margin-bottom: 0;
+}
+
+.sequence-group h4 {
+  margin: 0 0 0.5rem 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #3a7ca5;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.sequence-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sequence-step {
+  background: #1a1f28;
+  border: 1px solid #2a3441;
+  border-radius: 4px;
+  padding: 0.5rem;
+}
+
+.step-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.4rem;
+}
+
+.step-number {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #808080;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.delete-step-btn {
+  background: transparent;
+  border: 1px solid #d94b4b;
+  color: #d94b4b;
+  padding: 1px 5px;
+  border-radius: 2px;
+  cursor: pointer;
+  font-size: 0.75rem;
+  transition: all 0.2s ease;
+}
+
+.delete-step-btn:hover {
+  background: #d94b4b;
+  color: white;
+}
+
+.step-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.step-inputs input {
+  padding: 0.4rem;
+  background: #0a0e14;
+  border: 1px solid #2a3441;
+  border-radius: 2px;
+  color: #d4d4d4;
+  font-size: 0.75rem;
+  transition: border-color 0.2s ease;
+}
+
+.step-inputs input:focus {
+  outline: none;
+  border-color: #3a7ca5;
+}
+
+.add-step-btn {
+  width: 100%;
+  padding: 0.4rem;
+  background: transparent;
+  border: 1px dashed #3a7ca5;
+  color: #3a7ca5;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.7rem;
+  font-weight: 500;
+  transition: all 0.2s ease;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-top: 0.3rem;
+}
+
+.add-step-btn:hover {
+  background: rgba(58, 124, 165, 0.1);
+  border-style: solid;
+}

@@ -12,8 +12,6 @@ interface TargetSettingsProps {
   onUpdateTarget: (target: OscTarget) => void;
   onDeleteTarget: (id: string) => void;
   onTestTarget: (target: OscTarget) => Promise<boolean>;
-  enableRightClickResend: boolean;
-  onUpdateRightClickResend: (enabled: boolean) => void;
 }
 
 export function TargetSettings({
@@ -23,8 +21,6 @@ export function TargetSettings({
   onUpdateTarget,
   onDeleteTarget,
   onTestTarget,
-  enableRightClickResend,
-  onUpdateRightClickResend,
 }: TargetSettingsProps) {
   // テスト状態の管理
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -175,14 +171,6 @@ export function TargetSettings({
           <button className="add-target-btn" onClick={onAddTarget}>
             ➕ 送信先を追加
           </button>
-          <label className="right-click-setting">
-            <input
-              type="checkbox"
-              checked={enableRightClickResend}
-              onChange={(e) => onUpdateRightClickResend(e.target.checked)}
-            />
-            <span>右クリックで現在の状態を再送信</span>
-          </label>
           <button className="close-target-btn" onClick={onClose}>
             閉じる
           </button>

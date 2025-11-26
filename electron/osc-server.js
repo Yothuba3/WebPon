@@ -12,6 +12,7 @@ const config = {
   signalPort: 8000,       // Socket.IOサーバーポート
   oscHost: '127.0.0.1',   // デフォルトOSC送信先
   oscPort: 9000,          // デフォルトOSC送信先ポート
+  oscReceivePort: 9001,   // OSC受信ポート（デフォルト）
 };
 
 function startOSCServer() {
@@ -29,7 +30,7 @@ function startOSCServer() {
       }
     });
 
-    // OSC UDPクライアント（複数送信先対応）
+    // OSC UDPクライアント（送信用 - 複数送信先対応）
     const oscUdp = new osc.UDPPort({
       localAddress: '0.0.0.0',
       localPort: 0,
@@ -44,6 +45,38 @@ function startOSCServer() {
 
     oscUdp.on('error', (error) => {
       console.error('❌ OSC UDPエラー:', error);
+    });
+
+    // OSC UDPリスナー（受信用）
+    let oscReceivePort = config.oscReceivePort;
+    const oscListener = new osc.UDPPort({
+      localAddress: '0.0.0.0',
+      localPort: oscReceivePort,
+      metadata: true
+    });
+
+    oscListener.open();
+
+    oscListener.on('ready', () => {
+      console.log(`📥 OSC受信リスナー起動: ポート ${oscReceivePort}`);
+    });
+
+    oscListener.on('message', (oscMsg) => {
+      try {
+        console.log(`📬 OSC受信: ${oscMsg.address}`, oscMsg.args);
+
+        // Socket.IOで全クライアントに転送
+        io.emit('osc-received', {
+          address: oscMsg.address,
+          args: oscMsg.args
+        });
+      } catch (error) {
+        console.error('❌ OSC受信処理エラー:', error);
+      }
+    });
+
+    oscListener.on('error', (error) => {
+      console.error('❌ OSC受信エラー:', error);
     });
 
     // Socket.IO接続ハンドラ
@@ -130,6 +163,7 @@ function startOSCServer() {
         close: () => {
           console.log('👋 OSCサーバーを停止します...');
           oscUdp.close();
+          oscListener.close();
           io.close();
           httpServer.close();
         }
