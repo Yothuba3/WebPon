@@ -1,0 +1,43 @@
+/* ============================================
+   ボタングループ枠のスタイル
+   ============================================ */
+
+.button-group-box {
+  position: absolute;
+  border: 2px dashed rgba(58, 124, 165, 0.6);
+  border-radius: 4px;
+  background: transparent;
+  z-index: 1;
+  transition: all 0.15s ease;
+}
+
+.button-group-box.editable {
+  cursor: grab;
+  border-style: solid;
+}
+
+.button-group-box.editable:hover {
+  border-color: rgba(58, 124, 165, 1);
+  box-shadow: 0 0 10px rgba(58, 124, 165, 0.3);
+}
+
+.button-group-box.editable:active {
+  cursor: grabbing;
+}
+
+/* グループ名のヘッダー */
+.group-header {
+  position: absolute;
+  top: -20px;
+  left: 0;
+  background: rgba(58, 124, 165, 0.9);
+  color: white;
+  padding: 2px 8px;
+  border-radius: 2px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}

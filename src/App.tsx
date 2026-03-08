@@ -5,14 +5,19 @@ import { useState, useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
 import JSZip from 'jszip'
 import './App.css'
-import { AppMode, PonButton, OscTarget, Preset, Page, SequenceStep, SyncMode, SyncClient, SyncMessage } from './types'
+import { AppMode, PonButton, OscTarget, Preset, Page, SequenceStep, SyncMode, SyncClient, SyncMessage, OscAddressList, MIDIMapping, MIDIEvent, MIDIAssignResult, ButtonGroup } from './types'
 import { GridButton } from './components/GridButton'
+import { ButtonGroupBox } from './components/ButtonGroupBox'
 import { ButtonEditor } from './components/ButtonEditor'
+import { GroupEditor } from './components/GroupEditor'
 import { TargetSettings } from './components/TargetSettings'
 import { Settings } from './components/Settings'
 import { PresetManager } from './components/PresetManager'
 import { PageTabs } from './components/PageTabs'
 import { SyncSettings } from './components/SyncSettings'
+import { OscAddressManager } from './components/OscAddressManager'
+import { MIDISettings } from './components/MIDISettings'
+import { MIDIAssignMode } from './components/MIDIAssignMode'
 
 // 📚 React解説：
 // - useState: Reactの「状態管理」機能
@@ -40,8 +45,14 @@ function App() {
   // 編集中のボタン（nullの場合は何も選択していない）
   const [selectedButton, setSelectedButton] = useState<PonButton | null>(null);
 
+  // 編集中のグループ（nullの場合は何も選択していない）
+  const [selectedGroup, setSelectedGroup] = useState<ButtonGroup | null>(null);
+
   // ドラッグ中のボタン（nullの場合はドラッグしていない）
   const [draggingButton, setDraggingButton] = useState<PonButton | null>(null);
+
+  // ドラッグ中のグループ（nullの場合はドラッグしていない）
+  const [draggingGroup, setDraggingGroup] = useState<ButtonGroup | null>(null);
 
   // ドラッグ中のプレビュー位置（nullの場合は表示しない）
   const [previewPosition, setPreviewPosition] = useState<{ x: number; y: number } | null>(null);
@@ -51,8 +62,15 @@ function App() {
 
   // グリッドのサイズ設定
   const GRID_SIZE = 60; // 1マス=60px
-  const [gridCols, setGridCols] = useState(12); // 横のマス数
-  const [gridRows, setGridRows] = useState(8);  // 縦のマス数
+  const [gridCols] = useState(12); // 横のマス数（表示用、実際は無限）
+  const [gridRows] = useState(8);  // 縦のマス数（表示用、実際は無限）
+
+  // 無限ズーム・パン機能
+  const [zoom, setZoom] = useState(1.0); // ズームレベル (0.25 ~ 4.0)
+  const [panOffset, setPanOffset] = useState({ x: 0, y: 0 }); // パンオフセット (px)
+  const [isPanning, setIsPanning] = useState(false); // 中ボタンドラッグ中
+  const [panStart, setPanStart] = useState({ x: 0, y: 0 }); // パン開始位置
+  const gridContainerRef = useRef<HTMLDivElement>(null);
 
   // WebRTC設定（Socket.IO経由）
   const [rtcHost, setRtcHost] = useState('localhost');
@@ -72,6 +90,7 @@ function App() {
   const [showTargetSettings, setShowTargetSettings] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showSyncSettings, setShowSyncSettings] = useState(false);
+  const [showOscAddressManager, setShowOscAddressManager] = useState(false);
 
   // 右クリック再送信設定
   const [enableRightClickResend, setEnableRightClickResend] = useState(false);
@@ -99,9 +118,23 @@ function App() {
   const [deviceName, setDeviceName] = useState<string>('WebPon Client');
   const syncModeRef = useRef<SyncMode>('off'); // 最新のsyncModeを参照するためのref
 
+  // OSCアドレスリスト
+  const [oscAddressList, setOscAddressList] = useState<OscAddressList | null>(null);
+
+  // MIDI機能
+  const [showMidiSettings, setShowMidiSettings] = useState(false);
+  const [midiAccess, setMidiAccess] = useState<MIDIAccess | null>(null);
+  const [midiAssignMode, setMidiAssignMode] = useState(false);
+  const [midiAssignWaitingForButton, setMidiAssignWaitingForButton] = useState(false);
+  const [midiAssignWaitingForMIDI, setMidiAssignWaitingForMIDI] = useState(false);
+  const [midiAssignSelectedButtonId, setMidiAssignSelectedButtonId] = useState<string | null>(null);
+  const [midiAssignResult, setMidiAssignResult] = useState<MIDIAssignResult | null>(null);
+  const selectedMidiDevicesRef = useRef<Set<string>>(new Set());
+
   // 現在のページを取得
   const currentPage = pages.find(p => p.id === currentPageId);
   const buttons = currentPage?.buttons || [];
+  const groups = currentPage?.groups || [];
 
   // syncModeが変更されたらrefも更新
   useEffect(() => {
@@ -232,11 +265,19 @@ function App() {
           pages: [{
             id: `page-${Date.now()}`,
             name: 'メイン',
-            buttons: preset.buttons || []
+            buttons: preset.buttons || [],
+            groups: []
           }]
         };
         delete (migratedPreset as any).buttons;
         return migratedPreset;
+      }
+      // groupsプロパティがないページには空配列を追加
+      if (preset.pages) {
+        preset.pages = preset.pages.map((page: any) => ({
+          ...page,
+          groups: page.groups || []
+        }));
       }
       return preset;
     };
@@ -253,6 +294,9 @@ function App() {
             // マイグレーションを実行
             const migratedPresets = loadedPresets.map(migratePreset);
             setPresets(migratedPresets);
+
+            // マイグレーション後、LocalStorageを更新して保存
+            localStorage.setItem('webpon-presets', JSON.stringify(migratedPresets));
 
             // 保存されていた現在のプリセットIDを復元
             if (savedCurrentId && migratedPresets.find(p => p.id === savedCurrentId)) {
@@ -282,7 +326,8 @@ function App() {
           pages: [{
             id: defaultPageId,
             name: 'メイン',
-            buttons: []
+            buttons: [],
+            groups: []
           }],
           targets: [{ id: 'default', name: 'Default', host: 'localhost', port: 9000, enabled: true }],
           createdAt: new Date().toISOString(),
@@ -304,7 +349,8 @@ function App() {
           pages: [{
             id: defaultPageId,
             name: 'メイン',
-            buttons: []
+            buttons: [],
+            groups: []
           }],
           targets: [{ id: 'default', name: 'Default', host: 'localhost', port: 9000, enabled: true }],
           createdAt: new Date().toISOString(),
@@ -319,6 +365,161 @@ function App() {
 
     loadPresets();
   }, []); // 初回のみ実行
+
+  // --- OSCアドレスリスト初期化 ---
+
+  useEffect(() => {
+    // LocalStorageからOSCアドレスリストを読み込む
+    const loadOscAddressList = () => {
+      try {
+        const saved = localStorage.getItem('webpon-osc-address-list');
+        if (saved) {
+          const list: OscAddressList = JSON.parse(saved);
+          setOscAddressList(list);
+          console.log(`OSCアドレスリスト「${list.metadata.applicationName || 'Unknown'}」を読み込みました`);
+        }
+      } catch (error) {
+        console.error('OSCアドレスリスト読込エラー:', error);
+      }
+    };
+
+    loadOscAddressList();
+  }, []); // 初回のみ実行
+
+  // OSCアドレスリストが変更されたらLocalStorageに保存
+  useEffect(() => {
+    if (oscAddressList) {
+      try {
+        localStorage.setItem('webpon-osc-address-list', JSON.stringify(oscAddressList));
+      } catch (error) {
+        console.error('OSCアドレスリスト保存エラー:', error);
+      }
+    }
+  }, [oscAddressList]);
+
+  // --- MIDI初期化 ---
+
+  useEffect(() => {
+    // Web MIDI API サポートチェック
+    if (!navigator.requestMIDIAccess) {
+      console.warn('⚠️ Web MIDI APIがサポートされていません');
+      return;
+    }
+
+    // MIDI API初期化
+    const initMIDI = async () => {
+      try {
+        const access = await navigator.requestMIDIAccess();
+        setMidiAccess(access);
+        console.log('✅ MIDI API初期化成功');
+
+        // LocalStorageから選択デバイスを復元
+        const saved = localStorage.getItem('selectedMidiDevices');
+        if (saved) {
+          const deviceIds = JSON.parse(saved);
+          selectedMidiDevicesRef.current = new Set(deviceIds);
+
+          // 復元したデバイスにイベントリスナーを設定
+          deviceIds.forEach((deviceId: string) => {
+            const input = access.inputs.get(deviceId);
+            if (input && input.state === 'connected') {
+              input.onmidimessage = handleMIDIMessage;
+              console.log('🎹 MIDIデバイスを復元:', input.name);
+            }
+          });
+        }
+
+        // デバイス接続/切断の監視
+        access.addEventListener('statechange', (e: Event) => {
+          const event = e as MIDIConnectionEvent;
+          if (event.port && event.port.type === 'input') {
+            console.log(`🎹 MIDIデバイス状態変更: ${event.port.name} - ${event.port.state}`);
+
+            // 選択済みデバイスが接続された場合、イベントリスナーを設定
+            if (event.port.state === 'connected' && selectedMidiDevicesRef.current.has(event.port.id)) {
+              (event.port as MIDIInput).onmidimessage = handleMIDIMessage;
+            }
+          }
+        });
+      } catch (err) {
+        console.error('❌ MIDI初期化エラー:', err);
+      }
+    };
+
+    initMIDI();
+  }, []);
+
+  // --- キーボードショートカット（Shift+F でフィット） ---
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Shift+F でフィット
+      if (e.shiftKey && e.key === 'F') {
+        e.preventDefault();
+        fitToContent();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [buttons]);
+
+  // 全ボタンが収まるようにズーム・パンを調整
+  const fitToContent = () => {
+    if (buttons.length === 0) {
+      // ボタンがない場合はリセット
+      setZoom(1.0);
+      setPanOffset({ x: 0, y: 0 });
+      return;
+    }
+
+    // 全ボタンのバウンディングボックスを計算
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    buttons.forEach(btn => {
+      minX = Math.min(minX, btn.x);
+      minY = Math.min(minY, btn.y);
+      maxX = Math.max(maxX, btn.x + btn.width);
+      maxY = Math.max(maxY, btn.y + btn.height);
+    });
+
+    // マージンを追加（グリッド単位）
+    const margin = 2;
+    minX -= margin;
+    minY -= margin;
+    maxX += margin;
+    maxY += margin;
+
+    // ワールド座標でのサイズ（ピクセル）
+    const contentWidth = (maxX - minX) * (GRID_SIZE + 4);
+    const contentHeight = (maxY - minY) * (GRID_SIZE + 4);
+
+    // コンテナのサイズを取得
+    if (!gridContainerRef.current) return;
+    const containerRect = gridContainerRef.current.getBoundingClientRect();
+    const containerWidth = containerRect.width;
+    const containerHeight = containerRect.height;
+
+    // フィットするズームレベルを計算（マージン10%）
+    const zoomX = (containerWidth * 0.9) / contentWidth;
+    const zoomY = (containerHeight * 0.9) / contentHeight;
+    let newZoom = Math.min(zoomX, zoomY);
+
+    // ズーム範囲を制限
+    newZoom = Math.max(0.25, Math.min(4.0, newZoom));
+
+    // コンテンツを中央に配置するためのパンオフセットを計算
+    const contentCenterX = (minX + maxX) / 2 * (GRID_SIZE + 4);
+    const contentCenterY = (minY + maxY) / 2 * (GRID_SIZE + 4);
+
+    const newPanX = containerWidth / 2 - contentCenterX * newZoom;
+    const newPanY = containerHeight / 2 - contentCenterY * newZoom;
+
+    setZoom(newZoom);
+    setPanOffset({ x: newPanX, y: newPanY });
+  };
 
   // --- プリセット自動保存 ---
 
@@ -426,11 +627,24 @@ function App() {
     );
   };
 
-  // 空いている位置を探す関数
+  // 空いている位置を探す関数（無限グリッド対応）
   const findEmptyPosition = (width: number, height: number): { x: number; y: number } | null => {
-    // グリッド全体を走査して空いている位置を探す
-    for (let y = 0; y <= gridRows - height; y++) {
-      for (let x = 0; x <= gridCols - width; x++) {
+    // ボタンがない場合は(0,0)に配置
+    if (buttons.length === 0) {
+      return { x: 0, y: 0 };
+    }
+
+    // 既存のボタンの配置範囲を取得
+    const maxX = Math.max(...buttons.map(btn => btn.x + btn.width));
+    const maxY = Math.max(...buttons.map(btn => btn.y + btn.height));
+
+    // 探索範囲を決定（既存のボタンの範囲 + 余裕を持たせる）
+    const searchWidth = Math.max(gridCols, maxX + 10);
+    const searchHeight = Math.max(gridRows, maxY + 10);
+
+    // グリッドを走査して空いている位置を探す
+    for (let y = 0; y <= searchHeight; y++) {
+      for (let x = 0; x <= searchWidth; x++) {
         const testButton = { x, y, width, height };
         // 既存のボタンと重なっていないかチェック
         const hasOverlap = buttons.some(btn => isOverlapping(testButton, btn));
@@ -439,7 +653,9 @@ function App() {
         }
       }
     }
-    return null; // 空いている場所が見つからない
+
+    // それでも見つからない場合は、既存ボタンの右側に配置
+    return { x: maxX + 1, y: 0 };
   };
 
   // --- イベントハンドラー（ユーザーの操作に反応する関数）---
@@ -532,6 +748,51 @@ function App() {
     ));
   };
 
+  // --- グループ管理関数 ---
+
+  // グループを追加する関数
+  const addGroup = () => {
+    const newGroup: ButtonGroup = {
+      id: `group-${Date.now()}`,
+      name: 'New Group',
+      x: 0,
+      y: 0,
+      width: 4,
+      height: 3,
+      color: '#3a7ca5',
+    };
+    const updatedGroups = [...groups, newGroup];
+    const updatedPage: Page = {
+      ...currentPage!,
+      groups: updatedGroups,
+    };
+    setPages(pages.map(p => p.id === currentPageId ? updatedPage : p));
+    setSelectedGroup(newGroup);
+  };
+
+  // グループを削除する関数
+  const deleteGroup = (id: string) => {
+    const updatedGroups = groups.filter(g => g.id !== id);
+    const updatedPage: Page = {
+      ...currentPage!,
+      groups: updatedGroups,
+    };
+    setPages(pages.map(p => p.id === currentPageId ? updatedPage : p));
+    setSelectedGroup(null);
+  };
+
+  // グループを更新する関数
+  const updateGroup = (updatedGroup: ButtonGroup) => {
+    const updatedGroups = groups.map(g =>
+      g.id === updatedGroup.id ? updatedGroup : g
+    );
+    const updatedPage: Page = {
+      ...currentPage!,
+      groups: updatedGroups,
+    };
+    setPages(pages.map(p => p.id === currentPageId ? updatedPage : p));
+  };
+
   // --- ページ管理関数 ---
 
   // ページ作成
@@ -539,7 +800,8 @@ function App() {
     const newPage: Page = {
       id: `page-${Date.now()}`,
       name,
-      buttons: []
+      buttons: [],
+      groups: []
     };
     setPages([...pages, newPage]);
     setCurrentPageId(newPage.id);
@@ -771,7 +1033,8 @@ function App() {
           pages: [{
             id: `page-${Date.now()}`,
             name: 'メイン',
-            buttons: importedPreset.buttons || []
+            buttons: importedPreset.buttons || [],
+            groups: []
           }],
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -782,6 +1045,10 @@ function App() {
         migratedPreset = {
           ...importedPreset,
           id: `preset-${Date.now()}`,
+          pages: (importedPreset.pages || []).map((page: any) => ({
+            ...page,
+            groups: page.groups || []
+          })),
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
@@ -798,6 +1065,44 @@ function App() {
       console.error('インポートエラー:', error);
       console.error('ファイルの読み込みに失敗しました。正しい形式のプリセットファイルか確認してください。');
     }
+  };
+
+  // OSCアドレスリストインポート
+  const handleImportOscAddressList = async (file: File) => {
+    try {
+      const text = await file.text();
+      const list: OscAddressList = JSON.parse(text);
+
+      // バージョンチェック
+      if (list.version !== '1.0') {
+        console.warn('未知のバージョン:', list.version);
+      }
+
+      // 必須フィールドのチェック
+      if (!list.metadata || !list.oscAddresses) {
+        throw new Error('無効なOSCアドレスリスト形式です');
+      }
+
+      setOscAddressList(list);
+      console.log(`✅ OSCアドレスリスト「${list.metadata.applicationName || 'Unknown'}」をインポートしました`);
+      console.log(`📊 ${list.oscAddresses.length}個のアドレスが追加されました`);
+
+      // カテゴリ情報を表示
+      if (list.metadata.categories && list.metadata.categories.length > 0) {
+        const categoryInfo = list.metadata.categories.map(cat => `${cat.name}(${list.oscAddresses.filter(addr => addr.category === cat.id).length})`).join(', ');
+        console.log(`🏷️ カテゴリ: ${categoryInfo}`);
+      }
+    } catch (error) {
+      console.error('❌ OSCアドレスリストインポートエラー:', error);
+      alert('OSCアドレスリストの読み込みに失敗しました。正しい形式のJSONファイルか確認してください。');
+    }
+  };
+
+  // OSCアドレスリストクリア
+  const handleClearOscAddressList = () => {
+    setOscAddressList(null);
+    localStorage.removeItem('webpon-osc-address-list');
+    console.log('OSCアドレスリストをクリアしました');
   };
 
   // OSC受信値を真偽値に変換する関数
@@ -996,6 +1301,261 @@ function App() {
     }
   };
 
+  // --- MIDI関連ハンドラー ---
+
+  // MIDIメッセージ受信ハンドラー
+  const handleMIDIMessage = (event: MIDIMessageEvent) => {
+    if (!event.data) return;
+    const [status, data1, data2] = event.data;
+    const messageType = status >> 4;
+    const channel = status & 0x0f;
+
+    let midiEvent: MIDIEvent | null = null;
+
+    // Note On (0x9)
+    if (messageType === 0x9 && data2 > 0) {
+      midiEvent = {
+        deviceId: (event.target as MIDIInput)?.id || '',
+        messageType: 'noteOn',
+        channel,
+        note: data1,
+        velocity: data2,
+        timestamp: event.timeStamp
+      };
+    }
+    // Note Off (0x8 or Note On with velocity 0)
+    else if (messageType === 0x8 || (messageType === 0x9 && data2 === 0)) {
+      midiEvent = {
+        deviceId: (event.target as MIDIInput)?.id || '',
+        messageType: 'noteOff',
+        channel,
+        note: data1,
+        velocity: data2,
+        timestamp: event.timeStamp
+      };
+    }
+    // Control Change (0xB)
+    else if (messageType === 0xB) {
+      midiEvent = {
+        deviceId: (event.target as MIDIInput)?.id || '',
+        messageType: 'controlChange',
+        channel,
+        controlNumber: data1,
+        value: data2,
+        timestamp: event.timeStamp
+      };
+    }
+
+    if (!midiEvent) return;
+
+    // アサインモード中の場合は、マッピングを作成
+    if (midiAssignMode && midiAssignWaitingForMIDI && midiAssignSelectedButtonId) {
+      handleMIDIAssign(midiEvent);
+      return;
+    }
+
+    // 通常モード: マッピングされたボタンを実行
+    handleMIDITrigger(midiEvent);
+  };
+
+  // MIDIアサイン処理
+  const handleMIDIAssign = (midiEvent: MIDIEvent) => {
+    const currentPage = pages.find(p => p.id === currentPageId);
+    if (!currentPage) return;
+
+    const button = currentPage.buttons.find(b => b.id === midiAssignSelectedButtonId);
+    if (!button) return;
+
+    // デバイス名を取得
+    let deviceName = 'Unknown Device';
+    if (midiAccess) {
+      const input = midiAccess.inputs.get(midiEvent.deviceId);
+      if (input) {
+        deviceName = input.name || deviceName;
+      }
+    }
+
+    // 新しいマッピングを作成
+    const newMapping: MIDIMapping = {
+      id: `mapping-${Date.now()}`,
+      deviceId: midiEvent.deviceId,
+      deviceName,
+      messageType: midiEvent.messageType,
+      channel: midiEvent.channel,
+      note: midiEvent.note,
+      controlNumber: midiEvent.controlNumber,
+      createdAt: new Date().toISOString()
+    };
+
+    // ボタンにマッピングを追加
+    const updatedButton: PonButton = {
+      ...button,
+      midiMappings: [...(button.midiMappings || []), newMapping]
+    };
+
+    updateButton(updatedButton);
+
+    // 成功結果を設定
+    setMidiAssignResult({
+      success: true,
+      buttonId: button.id,
+      mapping: newMapping
+    });
+
+    console.log(`✅ MIDIマッピング作成: ${button.label} ← ${deviceName} ${midiEvent.messageType}`);
+
+    // アサインモードをリセット（次のボタンを待つ）
+    setMidiAssignWaitingForMIDI(false);
+    setMidiAssignWaitingForButton(true);
+    setMidiAssignSelectedButtonId(null);
+  };
+
+  // MIDIトリガー処理（マッピングされたボタンを実行）
+  const handleMIDITrigger = (midiEvent: MIDIEvent) => {
+    const currentPage = pages.find(p => p.id === currentPageId);
+    if (!currentPage) return;
+
+    // マッピングが一致するボタンを検索
+    const matchingButtons = currentPage.buttons.filter(button => {
+      if (!button.midiMappings || button.midiMappings.length === 0) return false;
+
+      return button.midiMappings.some(mapping => {
+        if (mapping.deviceId !== midiEvent.deviceId) return false;
+        if (mapping.messageType !== midiEvent.messageType) return false;
+        if (mapping.channel !== midiEvent.channel) return false;
+
+        if (midiEvent.messageType === 'controlChange') {
+          return mapping.controlNumber === midiEvent.controlNumber;
+        } else {
+          return mapping.note === midiEvent.note;
+        }
+      });
+    });
+
+    // 一致したボタンを実行
+    matchingButtons.forEach(button => {
+      console.log(`🎹 MIDI→ボタン実行: ${button.label}`);
+      sendOSC(button, false);
+    });
+  };
+
+  // MIDIアサインモード開始
+  const startMidiAssignMode = () => {
+    setMidiAssignMode(true);
+    setMidiAssignWaitingForButton(true);
+    setMidiAssignWaitingForMIDI(false);
+    setMidiAssignSelectedButtonId(null);
+    setMidiAssignResult(null);
+    console.log('🎹 MIDIアサインモード開始');
+  };
+
+  // MIDIアサインモードキャンセル
+  const cancelMidiAssignMode = () => {
+    setMidiAssignMode(false);
+    setMidiAssignWaitingForButton(false);
+    setMidiAssignWaitingForMIDI(false);
+    setMidiAssignSelectedButtonId(null);
+    setMidiAssignResult(null);
+    console.log('🎹 MIDIアサインモードキャンセル');
+  };
+
+  // MIDIアサイン用のボタンクリック処理
+  const handleButtonClickForMidiAssign = (buttonId: string) => {
+    if (!midiAssignMode || !midiAssignWaitingForButton) return;
+
+    const currentPage = pages.find(p => p.id === currentPageId);
+    if (!currentPage) return;
+
+    const button = currentPage.buttons.find(b => b.id === buttonId);
+    if (!button) return;
+
+    setMidiAssignSelectedButtonId(buttonId);
+    setMidiAssignWaitingForButton(false);
+    setMidiAssignWaitingForMIDI(true);
+    setMidiAssignResult(null);
+
+    console.log(`🎹 ボタン選択: ${button.label}、MIDI入力待機中...`);
+  };
+
+  // --- ズーム・パン関連ハンドラー ---
+
+  // マウスホイールでズーム
+  const handleWheel = (e: React.WheelEvent) => {
+    e.preventDefault();
+
+    // ズームの変化量を計算（deltaYの符号で拡大/縮小を判定）
+    const zoomDelta = e.deltaY > 0 ? 0.9 : 1.1; // 10%ずつ変化
+    let newZoom = zoom * zoomDelta;
+
+    // ズームの範囲を制限 (0.25 ~ 4.0)
+    newZoom = Math.max(0.25, Math.min(4.0, newZoom));
+
+    // マウスカーソル位置を中心にズーム
+    if (gridContainerRef.current) {
+      const rect = gridContainerRef.current.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+
+      // ズーム前のマウス位置（ワールド座標）
+      const worldX = (mouseX - panOffset.x) / zoom;
+      const worldY = (mouseY - panOffset.y) / zoom;
+
+      // ズーム後も同じワールド座標がマウス位置になるようにパンを調整
+      const newPanX = mouseX - worldX * newZoom;
+      const newPanY = mouseY - worldY * newZoom;
+
+      setPanOffset({ x: newPanX, y: newPanY });
+    }
+
+    setZoom(newZoom);
+  };
+
+  // 中ボタンドラッグでパン開始
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (e.button === 1) { // 中ボタン
+      e.preventDefault();
+      setIsPanning(true);
+      setPanStart({ x: e.clientX - panOffset.x, y: e.clientY - panOffset.y });
+      if (gridContainerRef.current) {
+        gridContainerRef.current.style.cursor = 'grabbing';
+      }
+    }
+  };
+
+  // パン中の移動
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (isPanning) {
+      const newPanX = e.clientX - panStart.x;
+      const newPanY = e.clientY - panStart.y;
+      setPanOffset({ x: newPanX, y: newPanY });
+    }
+  };
+
+  // パン終了
+  const handleMouseUp = (e: React.MouseEvent) => {
+    if (e.button === 1) { // 中ボタン
+      setIsPanning(false);
+      if (gridContainerRef.current) {
+        gridContainerRef.current.style.cursor = 'default';
+      }
+    }
+  };
+
+  // グローバルなマウスアップ（画面外でボタンを離した場合）
+  useEffect(() => {
+    const handleGlobalMouseUp = () => {
+      if (isPanning) {
+        setIsPanning(false);
+        if (gridContainerRef.current) {
+          gridContainerRef.current.style.cursor = 'default';
+        }
+      }
+    };
+
+    window.addEventListener('mouseup', handleGlobalMouseUp);
+    return () => window.removeEventListener('mouseup', handleGlobalMouseUp);
+  }, [isPanning]);
+
   // OSCを送信する関数（Socket.IO版 - 複数送信先対応、トグル対応、シーケンス対応）
   const sendOSC = (button: PonButton, forceCurrentState = false) => {
     if (!socket.current) {
@@ -1120,6 +1680,23 @@ function App() {
         const stateInfo = button.isToggle ? ` [${button.toggleState ? 'ON' : 'OFF'}]` : '';
         console.log(`✅ OSC送信${stateInfo}: ${oscAddress} = ${oscValue} → ${target.name} (${target.host}:${target.port})`);
       });
+
+      // 複数OSCアドレス同時送信
+      if (button.multipleOscEnabled && button.multipleOscAddresses && button.multipleOscAddresses.length > 0) {
+        button.multipleOscAddresses.forEach(addr => {
+          if (!addr.address) return; // 空のアドレスはスキップ
+
+          targetList.forEach(target => {
+            socket.current!.emit('osc', {
+              address: addr.address,
+              value: addr.value,
+              host: target.host,
+              port: target.port,
+            });
+            console.log(`✅ OSC送信（複数）: ${addr.address} = ${addr.value} → ${target.name} (${target.host}:${target.port})`);
+          });
+        });
+      }
 
       // フラッシュ効果を発動
       setIsFlashing(true);
@@ -1295,6 +1872,9 @@ function App() {
 
     console.log('📤 create-roomイベントを送信中...', { deviceName, initialState });
 
+    // イベント送信前にsyncModeRefを設定（早期の状態同期イベントに備える）
+    syncModeRef.current = 'host';
+
     socket.current.emit('create-room', {
       deviceName,
       initialState
@@ -1303,12 +1883,13 @@ function App() {
       if (response.success && response.roomCode) {
         console.log('🏠 ルーム作成成功:', response.roomCode);
         setSyncMode('host');
-        syncModeRef.current = 'host'; // refも更新
         setSyncRoomCode(response.roomCode);
         setSyncConnected(true);
         setSyncClients([]);
       } else {
         console.error('❌ ルーム作成失敗:', response.error);
+        // 失敗時はsyncModeRefを元に戻す
+        syncModeRef.current = 'off';
         alert(`ルーム作成失敗: ${response.error || '不明なエラー'}`);
       }
     });
@@ -1321,6 +1902,9 @@ function App() {
       return;
     }
 
+    // イベント送信前にsyncModeRefを設定（早期の状態同期イベントに備える）
+    syncModeRef.current = 'guest';
+
     socket.current.emit('join-room', {
       roomCode,
       deviceName
@@ -1328,9 +1912,8 @@ function App() {
       if (response.success && response.state) {
         console.log('👥 ルーム参加成功:', roomCode);
 
-        // まずsyncModeを設定（refも更新）
+        // 状態を更新
         setSyncMode('guest');
-        syncModeRef.current = 'guest'; // refも更新
 
         // ホストから受信した状態を適用
         setPages(response.state.pages || []);
@@ -1343,6 +1926,8 @@ function App() {
         setSyncConnected(true);
       } else {
         console.error('❌ ルーム参加失敗:', response.error);
+        // 失敗時はsyncModeRefを元に戻す
+        syncModeRef.current = 'off';
       }
     });
   };
@@ -1479,59 +2064,111 @@ function App() {
     setPreviewPosition(null);  // プレビューを消す
   };
 
+  // グループのドラッグ開始時の処理
+  const handleGroupDragStart = (group: ButtonGroup) => {
+    setDraggingGroup(group);
+  };
+
+  // グループのドラッグ終了時の処理
+  const handleGroupDragEnd = () => {
+    setDraggingGroup(null);
+    setPreviewPosition(null);
+  };
+
   // グリッド上でのドロップ処理
   const handleGridDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
 
-    if (!draggingButton) return;
+    // ドロップした位置を取得（gridContainerを基準にする）
+    if (!gridContainerRef.current) return;
+    const rect = gridContainerRef.current.getBoundingClientRect();
 
-    // ドロップした位置を取得
-    const gridElement = e.currentTarget;
-    const rect = gridElement.getBoundingClientRect();
+    // マウスの位置からワールド座標を計算（ズーム・パンを考慮）
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
 
-    // マウスの位置からグリッド座標を計算
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    // スクリーン座標→ワールド座標変換
+    const worldX = (screenX - panOffset.x) / zoom;
+    const worldY = (screenY - panOffset.y) / zoom;
 
     // グリッド座標に変換（gap=4pxを考慮）
-    const gridX = Math.floor(x / (GRID_SIZE + 4));
-    const gridY = Math.floor(y / (GRID_SIZE + 4));
+    const gridX = Math.floor(worldX / (GRID_SIZE + 4));
+    const gridY = Math.floor(worldY / (GRID_SIZE + 4));
 
-    // グリッドの範囲内に制限
-    const clampedX = Math.max(0, Math.min(gridX, gridCols - draggingButton.width));
-    const clampedY = Math.max(0, Math.min(gridY, gridRows - draggingButton.height));
+    // グループのドロップ処理
+    if (draggingGroup) {
+      // グループの移動距離を計算
+      const deltaX = gridX - draggingGroup.x;
+      const deltaY = gridY - draggingGroup.y;
 
-    // 新しい位置のボタンを作成
-    const testButton = {
-      x: clampedX,
-      y: clampedY,
-      width: draggingButton.width,
-      height: draggingButton.height
-    };
+      // グループを更新
+      const updatedGroup: ButtonGroup = {
+        ...draggingGroup,
+        x: gridX,
+        y: gridY,
+      };
 
-    // 他のボタン（自分自身を除く）と重なっていないかチェック
-    const hasOverlap = buttons.some(btn =>
-      btn.id !== draggingButton.id && isOverlapping(testButton, btn)
-    );
+      // グループに所属するボタンを全て移動
+      const updatedButtons = buttons.map(button => {
+        if (button.groupId === draggingGroup.id) {
+          return {
+            ...button,
+            x: button.x + deltaX,
+            y: button.y + deltaY,
+          };
+        }
+        return button;
+      });
 
-    if (hasOverlap) {
-      // 重なる場合は元の位置に戻す（ドロップを拒否）
-      console.log('その位置には既にボタンがあります');
-      setDraggingButton(null);
+      // ページを更新
+      const updatedGroups = groups.map(g => g.id === updatedGroup.id ? updatedGroup : g);
+      const updatedPage: Page = {
+        ...currentPage!,
+        buttons: updatedButtons,
+        groups: updatedGroups,
+      };
+      setPages(pages.map(p => p.id === currentPageId ? updatedPage : p));
+
+      setDraggingGroup(null);
       setPreviewPosition(null);
       return;
     }
 
-    // ボタンの位置を更新
-    const updatedButton: PonButton = {
-      ...draggingButton,
-      x: clampedX,
-      y: clampedY,
-    };
+    // ボタンのドロップ処理
+    if (draggingButton) {
+      // 無限グリッドなので制限なし
+      // 新しい位置のボタンを作成
+      const testButton = {
+        x: gridX,
+        y: gridY,
+        width: draggingButton.width,
+        height: draggingButton.height
+      };
 
-    updateButton(updatedButton);
-    setDraggingButton(null);
-    setPreviewPosition(null);
+      // 他のボタン（自分自身を除く）と重なっていないかチェック
+      const hasOverlap = buttons.some(btn =>
+        btn.id !== draggingButton.id && isOverlapping(testButton, btn)
+      );
+
+      if (hasOverlap) {
+        // 重なる場合は元の位置に戻す（ドロップを拒否）
+        console.log('その位置には既にボタンがあります');
+        setDraggingButton(null);
+        setPreviewPosition(null);
+        return;
+      }
+
+      // ボタンの位置を更新
+      const updatedButton: PonButton = {
+        ...draggingButton,
+        x: gridX,
+        y: gridY,
+      };
+
+      updateButton(updatedButton);
+      setDraggingButton(null);
+      setPreviewPosition(null);
+    }
   };
 
   // ドラッグオーバー時の処理（ドロップを許可するために必要）
@@ -1539,24 +2176,25 @@ function App() {
     e.preventDefault();
 
     // ドラッグ中でない場合は何もしない
-    if (!draggingButton) return;
+    if (!draggingButton && !draggingGroup) return;
 
-    // マウスの位置を取得
-    const gridElement = e.currentTarget;
-    const rect = gridElement.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    // マウスの位置を取得（gridContainerを基準にする）
+    if (!gridContainerRef.current) return;
+    const rect = gridContainerRef.current.getBoundingClientRect();
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+
+    // スクリーン座標→ワールド座標変換
+    const worldX = (screenX - panOffset.x) / zoom;
+    const worldY = (screenY - panOffset.y) / zoom;
 
     // グリッド座標に変換
-    const gridX = Math.floor(x / (GRID_SIZE + 4));
-    const gridY = Math.floor(y / (GRID_SIZE + 4));
+    const gridX = Math.floor(worldX / (GRID_SIZE + 4));
+    const gridY = Math.floor(worldY / (GRID_SIZE + 4));
 
-    // グリッドの範囲内に制限
-    const clampedX = Math.max(0, Math.min(gridX, gridCols - draggingButton.width));
-    const clampedY = Math.max(0, Math.min(gridY, gridRows - draggingButton.height));
-
+    // 無限グリッドなので制限なし
     // プレビュー位置を更新
-    setPreviewPosition({ x: clampedX, y: clampedY });
+    setPreviewPosition({ x: gridX, y: gridY });
   };
 
   // --- 画面の描画（JSX） ---
@@ -1627,6 +2265,35 @@ function App() {
             📡 送信先設定
           </button>
 
+          {/* OSCアドレスリスト管理ボタン */}
+          <button
+            onClick={() => setShowOscAddressManager(true)}
+            className={`settings-button ${oscAddressList ? 'list-loaded' : ''}`}
+            title="OSCアドレスリスト管理"
+          >
+            📂 アドレスリスト
+            {oscAddressList && <span className="list-badge">{oscAddressList.oscAddresses.length}</span>}
+          </button>
+
+          {/* MIDI設定ボタン */}
+          <button
+            onClick={() => setShowMidiSettings(true)}
+            className="settings-button"
+            title="MIDI設定"
+          >
+            🎹 MIDI設定
+          </button>
+
+          {/* MIDIアサインモードボタン */}
+          <button
+            onClick={midiAssignMode ? cancelMidiAssignMode : startMidiAssignMode}
+            className={`settings-button ${midiAssignMode ? 'midi-assign-active' : ''}`}
+            title="MIDIアサインモード"
+          >
+            🎛️ MIDI割当
+            {midiAssignMode && <span className="sync-badge">ON</span>}
+          </button>
+
           {/* 設定ボタン */}
           <button
             onClick={() => setShowSettings(true)}
@@ -1641,6 +2308,9 @@ function App() {
             <>
               <button onClick={addButton} className="add-button">
                 ➕ ボタンを追加
+              </button>
+              <button onClick={addGroup} className="add-button">
+                📦 グループを追加
               </button>
               {/* コピー済みの時だけペーストボタンを表示 */}
               {copiedButton && (
@@ -1674,33 +2344,6 @@ function App() {
         {/* 設定（Editモードのみ表示） */}
         {mode === 'edit' && (
           <div className="settings-panel">
-            {/* グリッド設定 */}
-            <div className="settings-group">
-              <h3>グリッド設定</h3>
-              <div className="settings-row">
-                <label>
-                  列数:
-                  <input
-                    type="number"
-                    value={gridCols}
-                    onChange={(e) => setGridCols(Math.max(1, Math.min(24, Number(e.target.value))))}
-                    min="1"
-                    max="24"
-                  />
-                </label>
-                <label>
-                  行数:
-                  <input
-                    type="number"
-                    value={gridRows}
-                    onChange={(e) => setGridRows(Math.max(1, Math.min(16, Number(e.target.value))))}
-                    min="1"
-                    max="16"
-                  />
-                </label>
-              </div>
-            </div>
-
             {/* Socket.IO設定 */}
             <div className="settings-group">
               <h3>Socket.IO設定</h3>
@@ -1728,20 +2371,33 @@ function App() {
       </header>
 
       {/* グリッドエリア（ボタンを配置する場所） */}
-      <main className="grid-container">
+      <main
+        className="grid-container"
+        ref={gridContainerRef}
+        onWheel={handleWheel}
+        onMouseDown={handleMouseDown}
+        onMouseMove={handleMouseMove}
+        onMouseUp={handleMouseUp}
+        onDrop={handleGridDrop}
+        onDragOver={handleDragOver}
+      >
         <div
           className="grid"
           style={{
-            display: 'grid',
-            gridTemplateColumns: `repeat(${gridCols}, ${GRID_SIZE}px)`,
-            gridTemplateRows: `repeat(${gridRows}, ${GRID_SIZE}px)`,
-            gap: '4px',
+            position: 'relative',
+            width: '100%',
+            height: '100%',
+            transform: `translate(${panOffset.x}px, ${panOffset.y}px) scale(${zoom})`,
+            transformOrigin: '0 0',
           }}
-          onDrop={handleGridDrop}
-          onDragOver={handleDragOver}
         >
           {buttons.length === 0 ? (
-            <p className="empty-message" style={{ gridColumn: '1 / -1' }}>
+            <p className="empty-message" style={{
+              position: 'absolute',
+              top: '50%',
+              left: '50%',
+              transform: 'translate(-50%, -50%)',
+            }}>
               {mode === 'edit'
                 ? '「ボタンを追加」から始めましょう'
                 : 'Editモードでボタンを追加してください'}
@@ -1749,11 +2405,26 @@ function App() {
           ) : (
             // 各ボタンをGridButtonコンポーネントとして表示
             <>
+              {/* ボタングループを表示 */}
+              {groups.map((group) => (
+                <ButtonGroupBox
+                  key={group.id}
+                  group={group}
+                  mode={mode}
+                  onDragStart={() => handleGroupDragStart(group)}
+                  onDragEnd={handleGroupDragEnd}
+                  onEdit={() => setSelectedGroup(group)}
+                  isDragging={draggingGroup?.id === group.id}
+                />
+              ))}
+
+              {/* ボタンを表示 */}
               {buttons.map((button) => (
                 <GridButton
                   key={button.id}
                   button={button}
                   mode={mode}
+                  isSelected={selectedButton?.id === button.id}
                   onDelete={() => deleteButton(button.id)}
                   onOscSend={() => sendOSC(button, false)}
                   onRightClick={() => sendOSC(button, true)}
@@ -1762,6 +2433,8 @@ function App() {
                   onDragEnd={handleDragEnd}
                   isDragging={draggingButton?.id === button.id}
                   enableRightClickResend={enableRightClickResend}
+                  midiAssignMode={midiAssignMode}
+                  onMidiAssignClick={() => handleButtonClickForMidiAssign(button.id)}
                 />
               ))}
 
@@ -1770,8 +2443,11 @@ function App() {
                 <div
                   className="drag-preview"
                   style={{
-                    gridColumn: `${previewPosition.x + 1} / span ${draggingButton.width}`,
-                    gridRow: `${previewPosition.y + 1} / span ${draggingButton.height}`,
+                    position: 'absolute',
+                    left: `${previewPosition.x * (GRID_SIZE + 4)}px`,
+                    top: `${previewPosition.y * (GRID_SIZE + 4)}px`,
+                    width: `${draggingButton.width * GRID_SIZE + (draggingButton.width - 1) * 4}px`,
+                    height: `${draggingButton.height * GRID_SIZE + (draggingButton.height - 1) * 4}px`,
                     backgroundColor: draggingButton.color,
                   }}
                 >
@@ -1784,12 +2460,24 @@ function App() {
       </main>
 
       {/* ボタン編集パネル（Editモードで、ボタンが選択されている時のみ表示） */}
-      {mode === 'edit' && selectedButton && (
+      {mode === 'edit' && selectedButton && !selectedGroup && (
         <ButtonEditor
           button={selectedButton}
           onUpdate={updateButton}
           onClose={() => setSelectedButton(null)}
           onCopy={copyButton}
+          oscAddressList={oscAddressList}
+          groups={groups}
+        />
+      )}
+
+      {/* グループ編集パネル（Editモードで、グループが選択されている時のみ表示） */}
+      {mode === 'edit' && selectedGroup && (
+        <GroupEditor
+          group={selectedGroup}
+          onUpdate={updateGroup}
+          onClose={() => setSelectedGroup(null)}
+          onDelete={() => deleteGroup(selectedGroup.id)}
         />
       )}
 
@@ -1829,6 +2517,38 @@ function App() {
           onJoinRoom={joinSyncRoom}
           onLeaveRoom={leaveSyncRoom}
           onUpdateDeviceName={setDeviceName}
+        />
+      )}
+
+      {/* OSCアドレスリスト管理モーダル */}
+      {showOscAddressManager && (
+        <OscAddressManager
+          oscAddressList={oscAddressList}
+          onImport={handleImportOscAddressList}
+          onClear={handleClearOscAddressList}
+          onClose={() => setShowOscAddressManager(false)}
+        />
+      )}
+
+      {/* MIDI設定モーダル */}
+      {showMidiSettings && (
+        <MIDISettings onClose={() => setShowMidiSettings(false)} />
+      )}
+
+      {/* MIDIアサインモードオーバーレイ */}
+      {midiAssignMode && (
+        <MIDIAssignMode
+          isActive={midiAssignMode}
+          waitingForButton={midiAssignWaitingForButton}
+          waitingForMIDI={midiAssignWaitingForMIDI}
+          selectedButtonId={midiAssignSelectedButtonId}
+          selectedButtonLabel={
+            midiAssignSelectedButtonId
+              ? buttons.find(b => b.id === midiAssignSelectedButtonId)?.label || null
+              : null
+          }
+          lastAssignResult={midiAssignResult}
+          onCancel={cancelMidiAssignMode}
         />
       )}
     </div>

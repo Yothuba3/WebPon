@@ -6,7 +6,7 @@
   position: fixed;
   right: 0;
   top: 0;
-  width: 320px;
+  width: 380px;
   height: 100vh;
   background: #141920;
   border-left: 1px solid #2a3441;
@@ -346,11 +346,43 @@
   cursor: pointer;
 }
 
+/* 複数OSC設定 */
+.multiple-osc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.osc-address-item {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.osc-address-item input {
+  flex: 1;
+  padding: 0.4rem;
+  background: #0a0e14;
+  border: 1px solid #2a3441;
+  border-radius: 2px;
+  color: #d4d4d4;
+  font-size: 0.75rem;
+  transition: border-color 0.2s ease;
+}
+
+.osc-address-item input:focus {
+  outline: none;
+  border-color: #3a7ca5;
+}
+
+.osc-address-item button {
+  flex-shrink: 0;
+}
+
 /* シーケンス設定 */
 .sequence-settings {
-  background: #0f1419;
-  padding: 0.75rem;
-  border-radius: 4px;
+  padding: 0.75rem 0;
   margin-top: 0.5rem;
 }
 
@@ -378,10 +410,16 @@
 }
 
 .sequence-step {
-  background: #1a1f28;
-  border: 1px solid #2a3441;
-  border-radius: 4px;
-  padding: 0.5rem;
+  padding: 0.5rem 0;
+  background: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.sequence-step::before,
+.sequence-step::after {
+  display: none !important;
 }
 
 .step-header {
@@ -389,6 +427,16 @@
   justify-content: space-between;
   align-items: center;
   margin-bottom: 0.4rem;
+  background: none !important;
+  border: none !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.step-header::before,
+.step-header::after {
+  display: none !important;
 }
 
 .step-number {
@@ -397,6 +445,16 @@
   color: #808080;
   text-transform: uppercase;
   letter-spacing: 0.5px;
+  background: none !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.step-number::before,
+.step-number::after {
+  display: none !important;
 }
 
 .delete-step-btn {
@@ -455,4 +513,85 @@
 .add-step-btn:hover {
   background: rgba(58, 124, 165, 0.1);
   border-style: solid;
+}
+
+/* OSCアドレス選択機能 */
+.form-group-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.input-mode-toggle {
+  display: flex;
+  gap: 4px;
+}
+
+.toggle-button {
+  padding: 4px 10px;
+  background: rgba(74, 85, 104, 0.3);
+  color: #888;
+  border: 1px solid rgba(74, 85, 104, 0.5);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 11px;
+  transition: all 0.2s;
+}
+
+.toggle-button:hover {
+  background: rgba(74, 85, 104, 0.5);
+  color: #ccc;
+}
+
+.toggle-button.active {
+  background: #4CAF50;
+  color: white;
+  border-color: #4CAF50;
+}
+
+/* OscAddressSelectorコンポーネント内のスタイルオーバーライド */
+.button-editor .osc-address-selector .selector-button {
+  background: rgba(74, 85, 104, 0.3);
+  border-color: rgba(74, 85, 104, 0.5);
+  color: #d4d4d4;
+}
+
+.button-editor .osc-address-selector .selector-button:hover {
+  border-color: #4CAF50;
+  background: rgba(74, 85, 104, 0.4);
+}
+
+.button-editor .osc-address-selector .selector-dropdown {
+  background: #1a1f28;
+  border-color: #4CAF50;
+}
+
+.button-editor .osc-address-selector .search-box input {
+  background: rgba(74, 85, 104, 0.3);
+  border-color: rgba(74, 85, 104, 0.5);
+  color: #d4d4d4;
+}
+
+.button-editor .osc-address-selector .search-box input:focus {
+  border-color: #4CAF50;
+}
+
+.button-editor .osc-address-selector .address-item {
+  background: transparent;
+  border-bottom-color: rgba(74, 85, 104, 0.3);
+  color: #d4d4d4;
+}
+
+.button-editor .osc-address-selector .address-item:hover {
+  background: rgba(74, 85, 104, 0.2);
+}
+
+.button-editor .osc-address-selector .address-item.selected {
+  background: rgba(76, 175, 80, 0.2);
+}
+
+.button-editor .osc-address-selector .selected-metadata {
+  background: rgba(74, 85, 104, 0.2);
+  border-color: rgba(74, 85, 104, 0.3);
 }

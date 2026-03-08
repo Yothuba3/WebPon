@@ -17,6 +17,7 @@ export interface PonButton {
   oscValue: number | string; // 送信するOSC値（例: 1 または "Hello"）
   targetId?: string;       // 送信先のID（未指定の場合は全ての有効な送信先に送る）
   backgroundImage?: string; // 背景画像（base64データURL）
+  groupId?: string;        // 所属するグループのID（未指定の場合はグループに属さない）
 
   // トグルボタン機能
   isToggle?: boolean;                    // トグルボタンかどうか
@@ -35,9 +36,20 @@ export interface PonButton {
   isSequenceRunning?: boolean;           // シーケンス実行中フラグ（一時的）
   currentSequenceStep?: number;          // 現在のステップ番号（一時的）
 
+  // 複数OSCアドレス同時送信機能
+  multipleOscEnabled?: boolean;          // 複数OSC送信を有効にするか
+  multipleOscAddresses?: Array<{
+    id: string;
+    address: string;
+    value: number | string;
+  }>;
+
   // OSC受信機能
   receiveOscEnabled?: boolean;           // OSC受信を有効にするか
   receiveOscAddress?: string;            // 受信用OSCアドレス
+
+  // MIDI機能
+  midiMappings?: MIDIMapping[];          // このボタンに割り当てられたMIDIマッピング
 }
 
 // シーケンスステップの設定
@@ -58,6 +70,17 @@ export interface OscTarget {
   enabled: boolean;        // この送信先を有効にするか
 }
 
+// ボタングループ（ボタンをまとめて移動するための枠）
+export interface ButtonGroup {
+  id: string;              // グループを識別するためのID
+  name: string;            // グループ名（例: "アバター操作", "シーン切替"）
+  x: number;               // グリッド上のX座標
+  y: number;               // グリッド上のY座標
+  width: number;           // グループの幅（グリッド単位）
+  height: number;          // グループの高さ（グリッド単位）
+  color?: string;          // 枠の色（オプション）
+}
+
 // アプリ全体のモード
 export type AppMode = 'edit' | 'play';
 // 'edit' = 編集モード（ボタンの配置・設定を変更できる）
@@ -68,6 +91,7 @@ export interface Page {
   id: string;              // ページを識別するためのID
   name: string;            // ページ名（例: "メイン", "シーン1"）
   buttons: PonButton[];    // このページのボタン配置
+  groups?: ButtonGroup[];  // このページのグループ配置
 }
 
 // プリセット（設定の保存パターン）
@@ -133,4 +157,83 @@ export interface SyncMessage {
   type: SyncMessageType;   // メッセージの種類
   data: any;               // メッセージのデータ（型は種類によって異なる）
   timestamp: string;       // 送信時刻（ISO 8601形式）
+}
+
+// ========================================
+// OSCアドレス自動化機能の型定義
+// ========================================
+
+// OSCアドレスメタデータ
+export interface OscAddressMetadata {
+  id: string;                    // ユニークID
+  address: string;               // アドレス本体 (/avatar/parameters/...)
+  displayName: string;           // 日本語表示名
+  category: string;              // カテゴリ（Audio, Motion等）
+  description: string;           // 説明文
+  valueType: 'int' | 'float' | 'bool' | 'string';  // 値の型
+  range?: {
+    min: number;
+    max: number;
+    default: number;
+    step?: number;
+  };
+  recommended?: boolean;         // 推奨度
+  deprecated?: boolean;          // 非推奨フラグ
+  tags?: string[];               // タグ検索用
+  relatedAddresses?: string[];   // 関連アドレス
+}
+
+// OSCアドレスリスト全体
+export interface OscAddressList {
+  version: string;
+  metadata: {
+    exportedAt: string;
+    exportedBy?: string;
+    applicationName?: string;
+    categories?: Array<{
+      id: string;
+      name: string;
+      icon?: string;
+    }>;
+  };
+  oscAddresses: OscAddressMetadata[];
+}
+
+// ========================================
+// MIDI機能の型定義
+// ========================================
+
+// MIDIメッセージタイプ
+export type MIDIMessageType = 'noteOn' | 'noteOff' | 'controlChange';
+
+// MIDIマッピング（ボタンに紐付けられるMIDI入力情報）
+export interface MIDIMapping {
+  id: string;                      // マッピングのユニークID
+  deviceId: string;                // MIDIデバイスID (MIDIInput.id)
+  deviceName: string;              // MIDIデバイス名（表示用）
+  messageType: MIDIMessageType;    // メッセージタイプ
+  channel: number;                 // MIDIチャンネル (0-15)
+  note?: number;                   // ノート番号 (0-127, noteOn/noteOffの場合)
+  controlNumber?: number;          // CCナンバー (0-127, controlChangeの場合)
+  createdAt: string;               // マッピング作成日時
+}
+
+// MIDIイベント（内部処理用）
+export interface MIDIEvent {
+  deviceId: string;                // MIDIデバイスID
+  messageType: MIDIMessageType;    // メッセージタイプ
+  channel: number;                 // MIDIチャンネル (0-15)
+  note?: number;                   // ノート番号（noteOn/noteOffの場合）
+  controlNumber?: number;          // CCナンバー（controlChangeの場合）
+  velocity?: number;               // ベロシティ (0-127, 使用しないが記録)
+  value?: number;                  // CC値 (0-127, controlChangeの場合)
+  timestamp: number;               // イベント発生時刻
+}
+
+// MIDIアサイン結果
+export interface MIDIAssignResult {
+  success: boolean;                // アサイン成功/失敗
+  buttonId?: string;               // アサインされたボタンID
+  mapping?: MIDIMapping;           // 作成されたマッピング情報
+  error?: string;                  // エラーメッセージ
 }

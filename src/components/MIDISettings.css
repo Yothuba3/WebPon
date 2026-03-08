@@ -1,0 +1,246 @@
+/* ============================================
+   MIDI設定コンポーネントのスタイル
+   ============================================ */
+
+.midi-settings {
+  max-width: 700px;
+  max-height: 85vh;
+  overflow-y: auto;
+}
+
+/* エラーメッセージ */
+.error-message {
+  padding: 24px;
+  background: #fff3f3;
+  border: 2px solid #ff5252;
+  border-radius: 8px;
+  text-align: center;
+}
+
+.error-message p {
+  margin: 0;
+  color: #d32f2f;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* セクション */
+.settings-section {
+  margin-bottom: 24px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid #eee;
+}
+
+.settings-section:last-child {
+  border-bottom: none;
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+.settings-section h3 {
+  margin: 0 0 16px 0;
+  font-size: 16px;
+  color: #333;
+  font-weight: 600;
+}
+
+.help-text {
+  color: #666;
+  font-size: 13px;
+  margin: 0 0 12px 0;
+  line-height: 1.5;
+}
+
+/* デバイスなしメッセージ */
+.no-devices-message {
+  text-align: center;
+  padding: 40px 20px;
+  background: #f9f9f9;
+  border-radius: 8px;
+  border: 2px dashed #ccc;
+}
+
+.no-devices-message p {
+  margin: 8px 0;
+}
+
+.no-devices-message p:first-child {
+  font-size: 16px;
+  color: #666;
+  font-weight: 500;
+}
+
+/* デバイスリスト */
+.device-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.device-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px;
+  background: #f5f5f5;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.device-item:hover:not(.disconnected) {
+  background: #eeeeee;
+  border-color: #4CAF50;
+}
+
+.device-item.selected {
+  background: #e8f5e9;
+  border-color: #4CAF50;
+}
+
+.device-item.disconnected {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.device-info {
+  flex: 1;
+}
+
+.device-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: #333;
+  margin-bottom: 4px;
+}
+
+.device-manufacturer {
+  font-size: 12px;
+  color: #888;
+}
+
+.device-status {
+  margin-left: 16px;
+}
+
+.status-badge {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.status-badge.active {
+  background: #4CAF50;
+  color: white;
+}
+
+.status-badge.inactive {
+  background: #bdbdbd;
+  color: white;
+}
+
+.status-badge.disconnected {
+  background: #ff9800;
+  color: white;
+}
+
+/* イベントモニター */
+.event-monitor {
+  background: #1e1e1e;
+  border-radius: 8px;
+  padding: 16px;
+  min-height: 200px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.no-events-message {
+  text-align: center;
+  padding: 40px 20px;
+  color: #888;
+  font-style: italic;
+}
+
+.event-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.event-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: #2a2a2a;
+  border-radius: 4px;
+  font-family: 'Courier New', monospace;
+  font-size: 13px;
+  animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.event-type {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  min-width: 70px;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.event-type.noteOn {
+  background: #4CAF50;
+  color: white;
+}
+
+.event-type.noteOff {
+  background: #f44336;
+  color: white;
+}
+
+.event-type.controlChange {
+  background: #2196F3;
+  color: white;
+}
+
+.event-channel {
+  color: #ffa726;
+  font-weight: 600;
+  min-width: 40px;
+}
+
+.event-detail {
+  color: #e0e0e0;
+  flex: 1;
+}
+
+/* 使い方リスト */
+.usage-list {
+  margin: 12px 0;
+  padding-left: 24px;
+}
+
+.usage-list li {
+  margin-bottom: 8px;
+  line-height: 1.6;
+  color: #666;
+  font-size: 14px;
+}

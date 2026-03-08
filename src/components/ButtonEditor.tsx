@@ -2,7 +2,8 @@
 // ボタン設定編集パネル
 // ============================================
 import { useState, useEffect } from 'react'
-import { PonButton, SequenceStep } from '../types'
+import { PonButton, SequenceStep, OscAddressList, OscAddressMetadata, ButtonGroup } from '../types'
+import { OscAddressSelector } from './OscAddressSelector'
 import './ButtonEditor.css'
 
 // 📚 React解説：
@@ -15,19 +16,27 @@ interface ButtonEditorProps {
   onUpdate: (button: PonButton) => void;  // 更新を親に通知する関数
   onClose: () => void;  // パネルを閉じる関数
   onCopy?: (button: PonButton) => void;  // コピーボタンを押した時の関数
+  oscAddressList?: OscAddressList | null;  // OSCアドレスリスト
+  groups?: ButtonGroup[];  // 利用可能なグループのリスト
 }
 
-export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditorProps) {
+export function ButtonEditor({ button, onUpdate, onClose, onCopy, oscAddressList, groups }: ButtonEditorProps) {
   // 編集中のボタンがない場合は何も表示しない
   if (!button) return null;
 
   // ローカルの編集用state（一時的な編集内容を保持）
   const [label, setLabel] = useState(button.label);
   const [color, setColor] = useState(button.color);
-  const [width, setWidth] = useState(button.width);
-  const [height, setHeight] = useState(button.height);
+  const [width, setWidth] = useState<number | ''>(button.width);
+  const [height, setHeight] = useState<number | ''>(button.height);
   const [oscAddress, setOscAddress] = useState(button.oscAddress);
   const [oscValue, setOscValue] = useState(button.oscValue);
+  const [groupId, setGroupId] = useState(button.groupId || '');
+
+  // OSCアドレス入力モード（'dropdown' or 'manual'）
+  const [addressInputMode, setAddressInputMode] = useState<'dropdown' | 'manual'>(
+    oscAddressList ? 'dropdown' : 'manual'
+  );
   const [backgroundImage, setBackgroundImage] = useState(button.backgroundImage || '');
   const [isToggle, setIsToggle] = useState(button.isToggle || false);
   const [defaultToggleState, setDefaultToggleState] = useState(button.defaultToggleState ?? false);
@@ -39,10 +48,12 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
   const [sequenceSteps, setSequenceSteps] = useState<SequenceStep[]>(button.sequenceSteps || []);
   const [onSequenceSteps, setOnSequenceSteps] = useState<SequenceStep[]>(button.onSequenceSteps || []);
   const [offSequenceSteps, setOffSequenceSteps] = useState<SequenceStep[]>(button.offSequenceSteps || []);
+  const [multipleOscEnabled, setMultipleOscEnabled] = useState(button.multipleOscEnabled || false);
+  const [multipleOscAddresses, setMultipleOscAddresses] = useState(button.multipleOscAddresses || []);
   const [receiveOscEnabled, setReceiveOscEnabled] = useState(button.receiveOscEnabled || false);
   const [receiveOscAddress, setReceiveOscAddress] = useState(button.receiveOscAddress || '');
 
-  // ボタンが切り替わった際にローカルstateを更新
+  // ボタンが切り替わった際にローカルstateを更新（IDが変わった時のみ）
   useEffect(() => {
     setLabel(button.label);
     setColor(button.color);
@@ -50,6 +61,7 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
     setHeight(button.height);
     setOscAddress(button.oscAddress);
     setOscValue(button.oscValue);
+    setGroupId(button.groupId || '');
     setBackgroundImage(button.backgroundImage || '');
     setIsToggle(button.isToggle || false);
     setDefaultToggleState(button.defaultToggleState ?? false);
@@ -61,9 +73,57 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
     setSequenceSteps(button.sequenceSteps || []);
     setOnSequenceSteps(button.onSequenceSteps || []);
     setOffSequenceSteps(button.offSequenceSteps || []);
+    setMultipleOscEnabled(button.multipleOscEnabled || false);
+    setMultipleOscAddresses(button.multipleOscAddresses || []);
     setReceiveOscEnabled(button.receiveOscEnabled || false);
     setReceiveOscAddress(button.receiveOscAddress || '');
-  }, [button]);
+  }, [button.id]);
+
+  // リアルタイム更新用のヘルパー関数（オーバーライド可能な値を渡せる）
+  const getUpdatedButton = (overrides: Partial<PonButton> = {}): PonButton => {
+    const validWidth = Math.max(1, width === '' ? 1 : width);
+    const validHeight = Math.max(1, height === '' ? 1 : height);
+
+    return {
+      ...button,
+      label,
+      color,
+      width: validWidth,
+      height: validHeight,
+      oscAddress,
+      oscValue,
+      groupId: groupId || undefined,
+      backgroundImage: backgroundImage || undefined,
+      isToggle,
+      defaultToggleState: isToggle ? defaultToggleState : undefined,
+      toggleState: isToggle ? (button.toggleState ?? defaultToggleState) : undefined,
+      onOscAddress: isToggle ? onOscAddress : undefined,
+      onOscValue: isToggle ? onOscValue : undefined,
+      offOscAddress: isToggle ? offOscAddress : undefined,
+      offOscValue: isToggle ? offOscValue : undefined,
+      isSequence,
+      sequenceSteps: isSequence && !isToggle && sequenceSteps.length > 0 ? sequenceSteps : undefined,
+      onSequenceSteps: isSequence && isToggle && onSequenceSteps.length > 0 ? onSequenceSteps : undefined,
+      offSequenceSteps: isSequence && isToggle && offSequenceSteps.length > 0 ? offSequenceSteps : undefined,
+      multipleOscEnabled,
+      multipleOscAddresses: multipleOscEnabled && multipleOscAddresses.length > 0 ? multipleOscAddresses : undefined,
+      receiveOscEnabled,
+      receiveOscAddress: receiveOscEnabled ? receiveOscAddress : undefined,
+      ...overrides,
+    };
+  };
+
+  // state変更時にリアルタイム更新（button.idが変わった時は除外）
+  useEffect(() => {
+    // width/heightが空文字の場合は更新しない
+    if (width === '' || height === '') return;
+
+    onUpdate(getUpdatedButton());
+  }, [label, color, width, height, oscAddress, oscValue, groupId, backgroundImage,
+      isToggle, defaultToggleState, onOscAddress, onOscValue, offOscAddress, offOscValue,
+      isSequence, sequenceSteps, onSequenceSteps, offSequenceSteps,
+      multipleOscEnabled, multipleOscAddresses,
+      receiveOscEnabled, receiveOscAddress]);
 
   // 画像アップロード処理
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -98,13 +158,33 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
     setBackgroundImage('');
   };
 
+  // 複数OSCアドレス管理関数
+  const addMultipleOscAddress = () => {
+    const newAddress = {
+      id: `osc_${Date.now()}`,
+      address: '',
+      value: '',
+    };
+    setMultipleOscAddresses([...multipleOscAddresses, newAddress]);
+  };
+
+  const updateMultipleOscAddress = (index: number, field: 'address' | 'value', value: string | number) => {
+    const updated = [...multipleOscAddresses];
+    updated[index] = { ...updated[index], [field]: value };
+    setMultipleOscAddresses(updated);
+  };
+
+  const deleteMultipleOscAddress = (index: number) => {
+    setMultipleOscAddresses(multipleOscAddresses.filter((_, i) => i !== index));
+  };
+
   // シーケンスステップ管理関数
   const addSequenceStep = (stepsArray: SequenceStep[], setter: (steps: SequenceStep[]) => void) => {
     const newStep: SequenceStep = {
       id: `step_${Date.now()}`,
       oscAddress: '',
       oscValue: '',
-      delayMs: 1000,
+      delayMs: 0,
       label: `Step ${stepsArray.length + 1}`,
     };
     setter([...stepsArray, newStep]);
@@ -130,42 +210,6 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
     setter(stepsArray.filter((_, i) => i !== index));
   };
 
-  // 保存ボタンを押した時の処理
-  const handleSave = () => {
-    // サイズの最小値チェック（最小1マス）
-    const validWidth = Math.max(1, Math.min(width, 12));  // 最大12マス
-    const validHeight = Math.max(1, Math.min(height, 8)); // 最大8マス
-
-    // 編集した内容で新しいボタンオブジェクトを作成
-    const updatedButton: PonButton = {
-      ...button,  // 既存のプロパティをコピー（id, x, y）
-      label,
-      color,
-      width: validWidth,
-      height: validHeight,
-      oscAddress,
-      oscValue,
-      backgroundImage: backgroundImage || undefined,  // 空文字の場合はundefined
-      // トグル設定
-      isToggle,
-      defaultToggleState: isToggle ? defaultToggleState : undefined,
-      toggleState: isToggle ? defaultToggleState : undefined, // 保存時は初期状態を設定
-      onOscAddress: isToggle ? onOscAddress : undefined,
-      onOscValue: isToggle ? onOscValue : undefined,
-      offOscAddress: isToggle ? offOscAddress : undefined,
-      offOscValue: isToggle ? offOscValue : undefined,
-      // シーケンス設定
-      isSequence,
-      sequenceSteps: isSequence && !isToggle && sequenceSteps.length > 0 ? sequenceSteps : undefined,
-      onSequenceSteps: isSequence && isToggle && onSequenceSteps.length > 0 ? onSequenceSteps : undefined,
-      offSequenceSteps: isSequence && isToggle && offSequenceSteps.length > 0 ? offSequenceSteps : undefined,
-      // OSC受信設定
-      receiveOscEnabled,
-      receiveOscAddress: receiveOscEnabled ? receiveOscAddress : undefined,
-    };
-    onUpdate(updatedButton);  // 親コンポーネントに変更を通知
-    onClose();  // パネルを閉じる
-  };
 
   return (
     <div className="button-editor">
@@ -223,9 +267,11 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
                     String.fromCharCode(s.charCodeAt(0) - 0xFEE0)
                   );
                   // 数字のみ許可（空文字も許可）
-                  if (value === '' || /^\d+$/.test(value)) {
-                    const num = value === '' ? 1 : Number(value);
-                    setWidth(Math.min(Math.max(num, 1), 12)); // 1-12の範囲に制限
+                  if (value === '') {
+                    setWidth('');
+                  } else if (/^\d+$/.test(value)) {
+                    const num = Number(value);
+                    setWidth(Math.max(num, 1)); // 最小値1
                   }
                 }}
                 onKeyDown={(e) => {
@@ -255,9 +301,11 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
                     String.fromCharCode(s.charCodeAt(0) - 0xFEE0)
                   );
                   // 数字のみ許可（空文字も許可）
-                  if (value === '' || /^\d+$/.test(value)) {
-                    const num = value === '' ? 1 : Number(value);
-                    setHeight(Math.min(Math.max(num, 1), 8)); // 1-8の範囲に制限
+                  if (value === '') {
+                    setHeight('');
+                  } else if (/^\d+$/.test(value)) {
+                    const num = Number(value);
+                    setHeight(Math.max(num, 1)); // 最小値1
                   }
                 }}
                 onKeyDown={(e) => {
@@ -278,15 +326,79 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
           </div>
         </div>
 
+        {/* グループ選択 */}
+        <div className="form-group">
+          <label>グループ</label>
+          <select
+            value={groupId}
+            onChange={(e) => setGroupId(e.target.value)}
+            style={{
+              width: '100%',
+              padding: '0.5rem',
+              background: '#1a1f28',
+              border: '1px solid #2a3441',
+              borderRadius: '2px',
+              color: '#d4d4d4',
+              fontSize: '0.85rem',
+            }}
+          >
+            <option value="">グループなし</option>
+            {groups && groups.map(group => (
+              <option key={group.id} value={group.id}>
+                {group.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
         {/* OSCアドレス */}
         <div className="form-group">
-          <label>OSC アドレス</label>
-          <input
-            type="text"
-            value={oscAddress}
-            onChange={(e) => setOscAddress(e.target.value)}
-            placeholder="/button/1"
-          />
+          <div className="form-group-header">
+            <label>OSC アドレス</label>
+            <div className="input-mode-toggle">
+              {oscAddressList && (
+                <>
+                  <button
+                    type="button"
+                    className={`toggle-button ${addressInputMode === 'dropdown' ? 'active' : ''}`}
+                    onClick={() => setAddressInputMode('dropdown')}
+                    title="リストから選択"
+                  >
+                    🔽 リスト
+                  </button>
+                  <button
+                    type="button"
+                    className={`toggle-button ${addressInputMode === 'manual' ? 'active' : ''}`}
+                    onClick={() => setAddressInputMode('manual')}
+                    title="手入力"
+                  >
+                    ✏️ 手入力
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {addressInputMode === 'dropdown' && oscAddressList ? (
+            <OscAddressSelector
+              oscAddressList={oscAddressList}
+              selectedAddress={oscAddress}
+              onSelect={(address, metadata?: OscAddressMetadata) => {
+                setOscAddress(address);
+                // メタデータから推奨値を設定
+                if (metadata?.range?.default !== undefined) {
+                  setOscValue(metadata.range.default);
+                }
+              }}
+            />
+          ) : (
+            <input
+              type="text"
+              value={oscAddress}
+              onChange={(e) => setOscAddress(e.target.value)}
+              placeholder="/button/1"
+            />
+          )}
         </div>
 
         {/* OSC値 */}
@@ -416,6 +528,56 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
                 }}
                 placeholder="0"
               />
+            </div>
+          </div>
+        )}
+
+        {/* 複数OSC同時送信設定 */}
+        <div className="form-group">
+          <label>
+            <input
+              type="checkbox"
+              checked={multipleOscEnabled}
+              onChange={(e) => setMultipleOscEnabled(e.target.checked)}
+            />
+            複数のOSCアドレスに同時送信
+          </label>
+        </div>
+
+        {multipleOscEnabled && (
+          <div className="form-group">
+            <label>送信先OSCアドレス</label>
+            <div className="multiple-osc-list">
+              {multipleOscAddresses.map((addr, index) => (
+                <div key={addr.id} className="osc-address-item">
+                  <input
+                    type="text"
+                    value={addr.address}
+                    onChange={(e) => updateMultipleOscAddress(index, 'address', e.target.value)}
+                    placeholder="/avatar/parameter"
+                  />
+                  <input
+                    type="text"
+                    value={addr.value}
+                    onChange={(e) => updateMultipleOscAddress(index, 'value', e.target.value)}
+                    placeholder="1"
+                  />
+                  <button
+                    type="button"
+                    className="delete-step-btn"
+                    onClick={() => deleteMultipleOscAddress(index)}
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="add-step-btn"
+                onClick={addMultipleOscAddress}
+              >
+                + アドレスを追加
+              </button>
             </div>
           </div>
         )}
@@ -713,10 +875,7 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy }: ButtonEditor
         </button>
         <div className="footer-spacer"></div>
         <button className="cancel-btn" onClick={onClose}>
-          キャンセル
-        </button>
-        <button className="save-btn" onClick={handleSave}>
-          保存
+          閉じる
         </button>
       </div>
     </div>

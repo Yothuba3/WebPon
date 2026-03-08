@@ -12,6 +12,7 @@ import './GridButton.css'
 interface GridButtonProps {
   button: PonButton;           // ボタンのデータ
   mode: 'edit' | 'play';       // 現在のモード
+  isSelected?: boolean;        // このボタンが選択されているかどうか
   onDelete?: () => void;       // ボタンを削除する時の関数
   onOscSend?: () => void;      // OSCを送信する時の関数（左クリック）
   onRightClick?: () => void;   // 右クリック時の関数
@@ -20,11 +21,14 @@ interface GridButtonProps {
   onDragEnd?: () => void;      // ドラッグ終了時の関数
   isDragging?: boolean;        // このボタンがドラッグ中かどうか
   enableRightClickResend?: boolean; // 右クリック再送信が有効かどうか
+  midiAssignMode?: boolean;    // MIDIアサインモードが有効かどうか
+  onMidiAssignClick?: () => void; // MIDIアサインモードでクリックした時の関数
 }
 
 export function GridButton({
   button,
   mode,
+  isSelected = false,
   onDelete,
   onOscSend,
   onRightClick,
@@ -33,6 +37,8 @@ export function GridButton({
   onDragEnd,
   isDragging = false,
   enableRightClickResend = false,
+  midiAssignMode = false,
+  onMidiAssignClick,
 }: GridButtonProps) {
 
   // クリック時のフラッシュ状態
@@ -45,10 +51,15 @@ export function GridButton({
   const isSequenceRunning = button.isSequenceRunning || false;
 
   // ボタンの位置とサイズをCSSで指定する
-  // CSS Grid Layout を使って配置します
+  // Absolute Positioning を使って配置します（無限グリッド対応）
+  const GRID_SIZE = 60;
+  const GAP = 4;
   const style: CSSProperties = {
-    gridColumn: `${button.x + 1} / span ${button.width}`,
-    gridRow: `${button.y + 1} / span ${button.height}`,
+    position: 'absolute',
+    left: `${button.x * (GRID_SIZE + GAP)}px`,
+    top: `${button.y * (GRID_SIZE + GAP)}px`,
+    width: `${button.width * GRID_SIZE + (button.width - 1) * GAP}px`,
+    height: `${button.height * GRID_SIZE + (button.height - 1) * GAP}px`,
     backgroundColor: button.color,
     backgroundImage: button.backgroundImage ? `url(${button.backgroundImage})` : undefined,
     backgroundSize: 'cover',
@@ -59,6 +70,12 @@ export function GridButton({
 
   // ボタンがクリックされた時の処理
   const handleClick = () => {
+    // MIDIアサインモード中は優先的にアサイン処理を実行
+    if (midiAssignMode && onMidiAssignClick) {
+      onMidiAssignClick();
+      return;
+    }
+
     if (mode === 'play' && onOscSend) {
       // Playモード: OSCを送信
       // フラッシュエフェクトを表示
@@ -87,6 +104,7 @@ export function GridButton({
   const classNames = [
     'grid-button',
     mode === 'edit' ? 'editable' : '',
+    isSelected ? 'selected' : '',
     isToggleOff ? 'toggle-off' : '',
     button.isSequence ? 'sequence-button' : '',
     isSequenceRunning ? 'sequence-running' : '',
@@ -120,6 +138,13 @@ export function GridButton({
       {button.isSequence && mode === 'play' && (
         <div className="sequence-badge" title="シーケンスボタン">
           SEQ
+        </div>
+      )}
+
+      {/* MIDIマッピングバッジ */}
+      {button.midiMappings && button.midiMappings.length > 0 && (
+        <div className="midi-badge" title={`MIDI: ${button.midiMappings.length}個のマッピング`}>
+          🎹 {button.midiMappings.length}
         </div>
       )}
 
