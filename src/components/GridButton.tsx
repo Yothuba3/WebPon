@@ -16,13 +16,14 @@ interface GridButtonProps {
   onDelete?: () => void;       // ボタンを削除する時の関数
   onOscSend?: () => void;      // OSCを送信する時の関数（左クリック）
   onRightClick?: () => void;   // 右クリック時の関数
-  onEdit?: () => void;         // Editモードでクリックした時の関数
+  onEdit?: (e: React.MouseEvent) => void; // Editモードでクリックした時の関数（タスク2.2: イベントを渡す）
   onDragStart?: () => void;    // ドラッグ開始時の関数
   onDragEnd?: () => void;      // ドラッグ終了時の関数
   isDragging?: boolean;        // このボタンがドラッグ中かどうか
   enableRightClickResend?: boolean; // 右クリック再送信が有効かどうか
   midiAssignMode?: boolean;    // MIDIアサインモードが有効かどうか
   onMidiAssignClick?: () => void; // MIDIアサインモードでクリックした時の関数
+  gridSize?: number;           // グリッドサイズ（デフォルト: 60px）
 }
 
 export function GridButton({
@@ -39,6 +40,7 @@ export function GridButton({
   enableRightClickResend = false,
   midiAssignMode = false,
   onMidiAssignClick,
+  gridSize = 60,
 }: GridButtonProps) {
 
   // クリック時のフラッシュ状態
@@ -51,15 +53,14 @@ export function GridButton({
   const isSequenceRunning = button.isSequenceRunning || false;
 
   // ボタンの位置とサイズをCSSで指定する
-  // Absolute Positioning を使って配置します（無限グリッド対応）
-  const GRID_SIZE = 60;
+  // Absolute Positioning を使って配置します
   const GAP = 4;
   const style: CSSProperties = {
     position: 'absolute',
-    left: `${button.x * (GRID_SIZE + GAP)}px`,
-    top: `${button.y * (GRID_SIZE + GAP)}px`,
-    width: `${button.width * GRID_SIZE + (button.width - 1) * GAP}px`,
-    height: `${button.height * GRID_SIZE + (button.height - 1) * GAP}px`,
+    left: `${button.x * (gridSize + GAP)}px`,
+    top: `${button.y * (gridSize + GAP)}px`,
+    width: `${button.width * gridSize + (button.width - 1) * GAP}px`,
+    height: `${button.height * gridSize + (button.height - 1) * GAP}px`,
     backgroundColor: button.color,
     backgroundImage: button.backgroundImage ? `url(${button.backgroundImage})` : undefined,
     backgroundSize: 'cover',
@@ -68,8 +69,8 @@ export function GridButton({
     filter: isToggleOff ? 'brightness(0.6)' : undefined,  // トグルOFF時は暗く
   };
 
-  // ボタンがクリックされた時の処理
-  const handleClick = () => {
+  // ボタンがクリックされた時の処理（タスク2.2: イベントオブジェクトを受け取る）
+  const handleClick = (e: React.MouseEvent) => {
     // MIDIアサインモード中は優先的にアサイン処理を実行
     if (midiAssignMode && onMidiAssignClick) {
       onMidiAssignClick();
@@ -83,8 +84,8 @@ export function GridButton({
       setTimeout(() => setIsFlashing(false), 150);
       onOscSend();
     } else if (mode === 'edit' && onEdit) {
-      // Editモード: 編集パネルを開く
-      onEdit();
+      // Editモード: 編集パネルを開く（イベントオブジェクトを渡す）
+      onEdit(e);
     }
   };
 
@@ -113,6 +114,7 @@ export function GridButton({
 
   return (
     <div
+      data-testid={`grid-button-${button.id}`}
       className={classNames}
       style={style}
       onClick={handleClick}

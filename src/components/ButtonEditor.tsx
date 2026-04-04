@@ -2,7 +2,7 @@
 // ボタン設定編集パネル
 // ============================================
 import { useState, useEffect } from 'react'
-import { PonButton, SequenceStep, OscAddressList, OscAddressMetadata, ButtonGroup } from '../types'
+import { PonButton, SequenceStep, OscAddressList, OscAddressMetadata } from '../types'
 import { OscAddressSelector } from './OscAddressSelector'
 import './ButtonEditor.css'
 
@@ -11,16 +11,16 @@ import './ButtonEditor.css'
 // - 親コンポーネント(App)から受け取ったボタンデータを編集して、
 //   親に変更内容を返します
 
+// Phase 2完了: 単一ボタン編集専用（複数ボタン編集はMultiButtonEditorへ移行）
 interface ButtonEditorProps {
-  button: PonButton | null;  // 編集中のボタン（nullの場合は何も表示しない）
+  button?: PonButton | null;  // 編集中のボタン（nullの場合は何も表示しない）
   onUpdate: (button: PonButton) => void;  // 更新を親に通知する関数
   onClose: () => void;  // パネルを閉じる関数
   onCopy?: (button: PonButton) => void;  // コピーボタンを押した時の関数
   oscAddressList?: OscAddressList | null;  // OSCアドレスリスト
-  groups?: ButtonGroup[];  // 利用可能なグループのリスト
 }
 
-export function ButtonEditor({ button, onUpdate, onClose, onCopy, oscAddressList, groups }: ButtonEditorProps) {
+export function ButtonEditor({ button, onUpdate, onClose, onCopy, oscAddressList }: ButtonEditorProps) {
   // 編集中のボタンがない場合は何も表示しない
   if (!button) return null;
 
@@ -31,7 +31,6 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy, oscAddressList
   const [height, setHeight] = useState<number | ''>(button.height);
   const [oscAddress, setOscAddress] = useState(button.oscAddress);
   const [oscValue, setOscValue] = useState(button.oscValue);
-  const [groupId, setGroupId] = useState(button.groupId || '');
 
   // OSCアドレス入力モード（'dropdown' or 'manual'）
   const [addressInputMode, setAddressInputMode] = useState<'dropdown' | 'manual'>(
@@ -55,28 +54,28 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy, oscAddressList
 
   // ボタンが切り替わった際にローカルstateを更新（IDが変わった時のみ）
   useEffect(() => {
-    setLabel(button.label);
-    setColor(button.color);
-    setWidth(button.width);
-    setHeight(button.height);
-    setOscAddress(button.oscAddress);
-    setOscValue(button.oscValue);
-    setGroupId(button.groupId || '');
-    setBackgroundImage(button.backgroundImage || '');
-    setIsToggle(button.isToggle || false);
-    setDefaultToggleState(button.defaultToggleState ?? false);
-    setOnOscAddress(button.onOscAddress || '');
-    setOnOscValue(button.onOscValue ?? '');
-    setOffOscAddress(button.offOscAddress || '');
-    setOffOscValue(button.offOscValue ?? '');
-    setIsSequence(button.isSequence || false);
-    setSequenceSteps(button.sequenceSteps || []);
-    setOnSequenceSteps(button.onSequenceSteps || []);
-    setOffSequenceSteps(button.offSequenceSteps || []);
-    setMultipleOscEnabled(button.multipleOscEnabled || false);
-    setMultipleOscAddresses(button.multipleOscAddresses || []);
-    setReceiveOscEnabled(button.receiveOscEnabled || false);
-    setReceiveOscAddress(button.receiveOscAddress || '');
+    const btn = button;
+    setLabel(btn.label);
+    setColor(btn.color);
+    setWidth(btn.width);
+    setHeight(btn.height);
+    setOscAddress(btn.oscAddress);
+    setOscValue(btn.oscValue);
+    setBackgroundImage(btn.backgroundImage || '');
+    setIsToggle(btn.isToggle || false);
+    setDefaultToggleState(btn.defaultToggleState ?? false);
+    setOnOscAddress(btn.onOscAddress || '');
+    setOnOscValue(btn.onOscValue ?? '');
+    setOffOscAddress(btn.offOscAddress || '');
+    setOffOscValue(btn.offOscValue ?? '');
+    setIsSequence(btn.isSequence || false);
+    setSequenceSteps(btn.sequenceSteps || []);
+    setOnSequenceSteps(btn.onSequenceSteps || []);
+    setOffSequenceSteps(btn.offSequenceSteps || []);
+    setMultipleOscEnabled(btn.multipleOscEnabled || false);
+    setMultipleOscAddresses(btn.multipleOscAddresses || []);
+    setReceiveOscEnabled(btn.receiveOscEnabled || false);
+    setReceiveOscAddress(btn.receiveOscAddress || '');
   }, [button.id]);
 
   // リアルタイム更新用のヘルパー関数（オーバーライド可能な値を渡せる）
@@ -92,7 +91,6 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy, oscAddressList
       height: validHeight,
       oscAddress,
       oscValue,
-      groupId: groupId || undefined,
       backgroundImage: backgroundImage || undefined,
       isToggle,
       defaultToggleState: isToggle ? defaultToggleState : undefined,
@@ -119,7 +117,7 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy, oscAddressList
     if (width === '' || height === '') return;
 
     onUpdate(getUpdatedButton());
-  }, [label, color, width, height, oscAddress, oscValue, groupId, backgroundImage,
+  }, [label, color, width, height, oscAddress, oscValue, backgroundImage,
       isToggle, defaultToggleState, onOscAddress, onOscValue, offOscAddress, offOscValue,
       isSequence, sequenceSteps, onSequenceSteps, offSequenceSteps,
       multipleOscEnabled, multipleOscAddresses,
@@ -253,10 +251,9 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy, oscAddressList
 
         {/* サイズ設定 */}
         <div className="form-group">
-          <label>サイズ（グリッド単位）</label>
+          <label>幅</label>
           <div className="size-input-group">
             <div className="size-input">
-              <span>幅:</span>
               <input
                 type="text"
                 inputMode="numeric"
@@ -289,8 +286,14 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy, oscAddressList
                 style={{ imeMode: 'disabled' }}
               />
             </div>
+          </div>
+        </div>
+
+        {/* 高さ設定 */}
+        <div className="form-group">
+          <label>高さ</label>
+          <div className="size-input-group">
             <div className="size-input">
-              <span>高さ:</span>
               <input
                 type="text"
                 inputMode="numeric"
@@ -324,31 +327,6 @@ export function ButtonEditor({ button, onUpdate, onClose, onCopy, oscAddressList
               />
             </div>
           </div>
-        </div>
-
-        {/* グループ選択 */}
-        <div className="form-group">
-          <label>グループ</label>
-          <select
-            value={groupId}
-            onChange={(e) => setGroupId(e.target.value)}
-            style={{
-              width: '100%',
-              padding: '0.5rem',
-              background: '#1a1f28',
-              border: '1px solid #2a3441',
-              borderRadius: '2px',
-              color: '#d4d4d4',
-              fontSize: '0.85rem',
-            }}
-          >
-            <option value="">グループなし</option>
-            {groups && groups.map(group => (
-              <option key={group.id} value={group.id}>
-                {group.name}
-              </option>
-            ))}
-          </select>
         </div>
 
         {/* OSCアドレス */}

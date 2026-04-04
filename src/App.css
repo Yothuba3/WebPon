@@ -96,6 +96,21 @@
   animation: none;
 }
 
+/* タスク2.4: 選択中ボタン数インジケーター */
+.selection-indicator {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  border-radius: 2px;
+  border: 1px solid var(--accent-primary);
+  background: rgba(58, 124, 165, 0.15);
+  color: var(--accent-primary);
+  user-select: none;
+}
+
 @keyframes pulse-dot {
   0%, 100% {
     opacity: 1;

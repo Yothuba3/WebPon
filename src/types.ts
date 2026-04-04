@@ -17,7 +17,6 @@ export interface PonButton {
   oscValue: number | string; // 送信するOSC値（例: 1 または "Hello"）
   targetId?: string;       // 送信先のID（未指定の場合は全ての有効な送信先に送る）
   backgroundImage?: string; // 背景画像（base64データURL）
-  groupId?: string;        // 所属するグループのID（未指定の場合はグループに属さない）
 
   // トグルボタン機能
   isToggle?: boolean;                    // トグルボタンかどうか
@@ -70,17 +69,6 @@ export interface OscTarget {
   enabled: boolean;        // この送信先を有効にするか
 }
 
-// ボタングループ（ボタンをまとめて移動するための枠）
-export interface ButtonGroup {
-  id: string;              // グループを識別するためのID
-  name: string;            // グループ名（例: "アバター操作", "シーン切替"）
-  x: number;               // グリッド上のX座標
-  y: number;               // グリッド上のY座標
-  width: number;           // グループの幅（グリッド単位）
-  height: number;          // グループの高さ（グリッド単位）
-  color?: string;          // 枠の色（オプション）
-}
-
 // アプリ全体のモード
 export type AppMode = 'edit' | 'play';
 // 'edit' = 編集モード（ボタンの配置・設定を変更できる）
@@ -91,7 +79,6 @@ export interface Page {
   id: string;              // ページを識別するためのID
   name: string;            // ページ名（例: "メイン", "シーン1"）
   buttons: PonButton[];    // このページのボタン配置
-  groups?: ButtonGroup[];  // このページのグループ配置
 }
 
 // プリセット（設定の保存パターン）
@@ -100,6 +87,9 @@ export interface Preset {
   name: string;            // プリセット名（例: "ライブ用", "練習用"）
   pages: Page[];           // 複数のページ（タブ）
   targets: OscTarget[];    // 保存されたOSC送信先設定
+  gridSize?: number;       // グリッドサイズ（デフォルト: 60px）
+  oscReceivePort?: number; // OSC受信ポート（デフォルト: 9001）
+  enableRightClickResend?: boolean; // 右クリック再送信設定（デフォルト: false）
   createdAt: string;       // 作成日時（ISO 8601形式）
   updatedAt: string;       // 更新日時（ISO 8601形式）
 }
@@ -150,13 +140,46 @@ export type SyncMessageType =
   | 'button-add'          // ボタンの追加
   | 'button-delete'       // ボタンの削除
   | 'targets-update'      // OSC送信先の更新
-  | 'settings-update';    // アプリ設定の更新
+  | 'settings-update'     // アプリ設定の更新
+  | 'button-bulk-update'  // 複数ボタンの一括更新
+  | 'button-bulk-delete'  // 複数ボタンの一括削除
+  | 'button-bulk-move';   // 複数ボタンの一括移動
 
 // 同期メッセージ
 export interface SyncMessage {
   type: SyncMessageType;   // メッセージの種類
   data: any;               // メッセージのデータ（型は種類によって異なる）
   timestamp: string;       // 送信時刻（ISO 8601形式）
+}
+
+// 一括更新メッセージ
+export interface BulkUpdateMessage {
+  type: 'button-bulk-update';
+  data: {
+    buttonIds: string[];
+    updates: Partial<PonButton>;
+  };
+  timestamp: string;
+}
+
+// 一括削除メッセージ
+export interface BulkDeleteMessage {
+  type: 'button-bulk-delete';
+  data: {
+    buttonIds: string[];
+  };
+  timestamp: string;
+}
+
+// 一括移動メッセージ
+export interface BulkMoveMessage {
+  type: 'button-bulk-move';
+  data: {
+    buttonIds: string[];
+    offsetX: number;
+    offsetY: number;
+  };
+  timestamp: string;
 }
 
 // ========================================
@@ -236,4 +259,13 @@ export interface MIDIAssignResult {
   buttonId?: string;               // アサインされたボタンID
   mapping?: MIDIMapping;           // 作成されたマッピング情報
   error?: string;                  // エラーメッセージ
+}
+
+// 矩形選択範囲（Phase 2: タスク10.2）
+export interface SelectionRectangle {
+  isActive: boolean;               // 矩形選択が有効かどうか
+  startX: number;                  // 開始X座標（ピクセル座標）
+  startY: number;                  // 開始Y座標（ピクセル座標）
+  endX: number;                    // 終了X座標（ピクセル座標）
+  endY: number;                    // 終了Y座標（ピクセル座標）
 }

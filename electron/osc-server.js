@@ -7,6 +7,7 @@ const express = require('express');
 const { createServer } = require('http');
 const { Server } = require('socket.io');
 const osc = require('osc');
+const net = require('net');
 
 const config = {
   signalPort: 8000,       // Socket.IOサーバーポート
@@ -132,33 +133,53 @@ function startOSCServer() {
         }
       });
 
-      // OSC接続テスト（Ping）
+      // OSC接続テスト（TCP接続チェック）
       socket.on('test-osc', (data, callback) => {
-        try {
-          const { host, port } = data;
-          console.log(`🔍 接続テスト: ${host}:${port}`);
+        const { host, port } = data;
+        console.log(`🔍 接続テスト: ${host}:${port}`);
 
-          // テストOSCメッセージを送信（/webpon/pingアドレス）
-          oscUdp.send(
-            {
-              address: '/webpon/ping',
-              args: [
-                {
-                  type: 'i',
-                  value: 1
-                }
-              ]
-            },
-            host,
-            port
-          );
-
-          console.log(`✅ テスト送信成功: ${host}:${port}`);
-          callback({ success: true });
-        } catch (error) {
-          console.error('❌ テスト送信エラー:', error);
-          callback({ success: false });
+        // ホスト名が空または無効な場合は失敗
+        if (!host || host.trim() === '') {
+          console.error('❌ ホスト名が無効です');
+          callback({ success: false, error: 'invalid_host' });
+          return;
         }
+
+        // ポートが無効な場合は失敗
+        if (!port || port < 1 || port > 65535) {
+          console.error('❌ ポート番号が無効です');
+          callback({ success: false, error: 'invalid_port' });
+          return;
+        }
+
+        // TCP接続テスト（タイムアウト: 2秒）
+        const testSocket = new net.Socket();
+        const timeout = 2000;
+        let timedOut = false;
+
+        const timer = setTimeout(() => {
+          timedOut = true;
+          testSocket.destroy();
+          console.error(`❌ 接続タイムアウト: ${host}:${port}`);
+          callback({ success: false, error: 'timeout' });
+        }, timeout);
+
+        testSocket.on('connect', () => {
+          clearTimeout(timer);
+          testSocket.destroy();
+          console.log(`✅ 接続成功: ${host}:${port}`);
+          callback({ success: true });
+        });
+
+        testSocket.on('error', (error) => {
+          if (!timedOut) {
+            clearTimeout(timer);
+            console.error(`❌ 接続エラー: ${host}:${port} - ${error.code}`);
+            callback({ success: false, error: error.code || error.message });
+          }
+        });
+
+        testSocket.connect(port, host);
       });
 
       // ========================================

@@ -9,6 +9,8 @@ interface SettingsProps {
   onUpdateRightClickResend: (enabled: boolean) => void;
   oscReceivePort: number;
   onUpdateOscReceivePort: (port: number) => void;
+  gridSize: number;
+  onUpdateGridSize: (size: number) => void;
 }
 
 export function Settings({
@@ -17,6 +19,8 @@ export function Settings({
   onUpdateRightClickResend,
   oscReceivePort,
   onUpdateOscReceivePort,
+  gridSize,
+  onUpdateGridSize,
 }: SettingsProps) {
   return (
     <div className="settings-overlay" onClick={onClose}>
@@ -68,6 +72,38 @@ export function Settings({
               </label>
               <div className="setting-description">
                 外部からOSCメッセージを受信するポート番号
+              </div>
+            </div>
+          </div>
+
+          {/* 表示設定セクション */}
+          <div className="settings-section">
+            <h3>表示設定</h3>
+            <div className="setting-item">
+              <label className="setting-label">
+                <span>グリッドサイズ:</span>
+                <input
+                  type="number"
+                  min="20"
+                  max="200"
+                  value={gridSize}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value === '') {
+                      return; // 空文字の場合は何もしない
+                    }
+                    const size = Number(value);
+                    if (!isNaN(size) && size > 0) {
+                      onUpdateGridSize(size);
+                    }
+                  }}
+                  placeholder="60"
+                  className="port-input"
+                />
+                <span>px</span>
+              </label>
+              <div className="setting-description">
+                グリッド1マスのサイズ（20〜200px）
               </div>
             </div>
           </div>

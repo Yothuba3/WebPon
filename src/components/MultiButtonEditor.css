@@ -1,0 +1,200 @@
+/**
+ * MultiButtonEditor.css - 複数ボタン一括編集パネルのスタイル
+ * Phase 2: タスク9.1
+ *
+ * ButtonEditor.cssの共通スタイルを継承しつつ、複数ボタン編集専用のスタイルを定義
+ */
+
+/* メインコンテナ（ButtonEditorと同じスタイルを踏襲） */
+.multi-button-editor {
+  position: fixed;
+  right: 0;
+  top: 0;
+  width: 380px;
+  height: 100vh;
+  background: #141920;
+  border-left: 1px solid #2a3441;
+  box-shadow: -2px 0 8px rgba(0, 0, 0, 0.5);
+
+  display: flex;
+  flex-direction: column;
+
+  animation: slideIn 0.2s ease;
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+/* ヘッダー */
+.multi-button-editor .editor-header {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid #2a3441;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #1a1f28;
+}
+
+.multi-button-editor .editor-header h2 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #d4d4d4;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.multi-button-editor .close-btn {
+  background: transparent;
+  border: none;
+  color: #808080;
+  font-size: 1.2rem;
+  cursor: pointer;
+  padding: 0.25rem 0.5rem;
+  transition: color 0.2s ease;
+  line-height: 1;
+}
+
+.multi-button-editor .close-btn:hover {
+  color: #d4d4d4;
+}
+
+/* ボディ（スクロール可能） */
+.multi-button-editor .editor-body {
+  flex: 1;
+  padding: 1rem;
+  overflow-y: auto;
+}
+
+/* 情報バナー（ボタン数表示） */
+.multi-button-editor .info-banner {
+  background: rgba(58, 124, 165, 0.2);
+  border: 1px solid rgba(58, 124, 165, 0.4);
+  border-radius: 4px;
+  padding: 0.75rem;
+  margin-bottom: 1rem;
+  color: #d4d4d4;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+/* フォームグループ */
+.multi-button-editor .form-group {
+  margin-bottom: 1rem;
+}
+
+.multi-button-editor .form-group > label {
+  display: block;
+  margin-bottom: 0.4rem;
+  color: #808080;
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.multi-button-editor .form-group label input[type="checkbox"] {
+  margin-right: 0.5rem;
+}
+
+.multi-button-editor .form-group input[type="text"],
+.multi-button-editor .form-group select {
+  width: 100%;
+  padding: 0.5rem;
+  background: #1a1f28;
+  border: 1px solid #2a3441;
+  border-radius: 2px;
+  color: #d4d4d4;
+  font-size: 0.85rem;
+  transition: border-color 0.2s ease;
+}
+
+.multi-button-editor .form-group input[type="text"]:focus,
+.multi-button-editor .form-group select:focus {
+  outline: none;
+  border-color: #3a7ca5;
+  background: #0a0e14;
+}
+
+.multi-button-editor .form-group input[type="text"]:disabled,
+.multi-button-editor .form-group select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* カラーピッカーグループ */
+.multi-button-editor .color-picker-group {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.multi-button-editor .color-picker-group input[type="color"] {
+  width: 50px;
+  height: 36px;
+  border: 1px solid #2a3441;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.multi-button-editor .color-picker-group input[type="color"]:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.multi-button-editor .color-picker-group .color-text {
+  flex: 1;
+}
+
+/* フッター */
+.multi-button-editor .editor-footer {
+  padding: 1rem;
+  border-top: 1px solid #2a3441;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  background: #1a1f28;
+}
+
+.multi-button-editor .footer-spacer {
+  flex: 1;
+}
+
+.multi-button-editor .apply-btn,
+.multi-button-editor .cancel-btn {
+  padding: 0.5rem 1rem;
+  border: 1px solid #2a3441;
+  border-radius: 2px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.multi-button-editor .apply-btn {
+  background: #4a9960;
+  color: white;
+  border-color: #4a9960;
+}
+
+.multi-button-editor .apply-btn:hover {
+  background: #5aa970;
+}
+
+.multi-button-editor .cancel-btn {
+  background: transparent;
+  color: #808080;
+}
+
+.multi-button-editor .cancel-btn:hover {
+  background: #1a1f28;
+  color: #d4d4d4;
+  border-color: #3a3441;
+}

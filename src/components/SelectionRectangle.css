@@ -1,0 +1,7 @@
+.selection-rectangle {
+  position: absolute;
+  border: 2px dashed #3a7ca5;
+  background-color: rgba(58, 124, 165, 0.2);
+  pointer-events: none;
+  z-index: 10;
+}
