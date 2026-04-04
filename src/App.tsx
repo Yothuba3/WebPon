@@ -5,11 +5,10 @@ import { useState, useEffect, useRef } from 'react'
 import { io, Socket } from 'socket.io-client'
 import JSZip from 'jszip'
 import './App.css'
-import { AppMode, PonButton, OscTarget, Preset, Page, SequenceStep, SyncMode, SyncClient, SyncMessage, OscAddressList, MIDIMapping, MIDIEvent, MIDIAssignResult, ButtonGroup } from './types'
+import { AppMode, PonButton, OscTarget, Preset, Page, SequenceStep, SyncMode, SyncClient, SyncMessage, OscAddressList, MIDIMapping, MIDIEvent, MIDIAssignResult, SelectionRectangle as SelectionRectangleType } from './types'
 import { GridButton } from './components/GridButton'
-import { ButtonGroupBox } from './components/ButtonGroupBox'
 import { ButtonEditor } from './components/ButtonEditor'
-import { GroupEditor } from './components/GroupEditor'
+import { MultiButtonEditor } from './components/MultiButtonEditor'
 import { TargetSettings } from './components/TargetSettings'
 import { Settings } from './components/Settings'
 import { PresetManager } from './components/PresetManager'
@@ -18,6 +17,8 @@ import { SyncSettings } from './components/SyncSettings'
 import { OscAddressManager } from './components/OscAddressManager'
 import { MIDISettings } from './components/MIDISettings'
 import { MIDIAssignMode } from './components/MIDIAssignMode'
+import { SelectionRectangle } from './components/SelectionRectangle'
+import { useMultiSelection } from './hooks/useMultiSelection'
 
 // 📚 React解説：
 // - useState: Reactの「状態管理」機能
@@ -45,14 +46,8 @@ function App() {
   // 編集中のボタン（nullの場合は何も選択していない）
   const [selectedButton, setSelectedButton] = useState<PonButton | null>(null);
 
-  // 編集中のグループ（nullの場合は何も選択していない）
-  const [selectedGroup, setSelectedGroup] = useState<ButtonGroup | null>(null);
-
   // ドラッグ中のボタン（nullの場合はドラッグしていない）
   const [draggingButton, setDraggingButton] = useState<PonButton | null>(null);
-
-  // ドラッグ中のグループ（nullの場合はドラッグしていない）
-  const [draggingGroup, setDraggingGroup] = useState<ButtonGroup | null>(null);
 
   // ドラッグ中のプレビュー位置（nullの場合は表示しない）
   const [previewPosition, setPreviewPosition] = useState<{ x: number; y: number } | null>(null);
@@ -60,16 +55,19 @@ function App() {
   // コピーしたボタン（nullの場合はコピーなし）
   const [copiedButton, setCopiedButton] = useState<PonButton | null>(null);
 
-  // グリッドのサイズ設定
-  const GRID_SIZE = 60; // 1マス=60px
-  const [gridCols] = useState(12); // 横のマス数（表示用、実際は無限）
-  const [gridRows] = useState(8);  // 縦のマス数（表示用、実際は無限）
+  // 複数コピーしたボタン（Phase 1: タスク4.3）
+  // - copiedButton から copiedButtons に拡張
+  // - 相対位置関係を保持したままペースト
+  const [copiedButtons, setCopiedButtons] = useState<PonButton[]>([]);
 
-  // 無限ズーム・パン機能
-  const [zoom, setZoom] = useState(1.0); // ズームレベル (0.25 ~ 4.0)
-  const [panOffset, setPanOffset] = useState({ x: 0, y: 0 }); // パンオフセット (px)
-  const [isPanning, setIsPanning] = useState(false); // 中ボタンドラッグ中
-  const [panStart, setPanStart] = useState({ x: 0, y: 0 }); // パン開始位置
+  // グリッドのサイズ設定
+  const [gridSize, setGridSize] = useState(() => {
+    const saved = localStorage.getItem('gridSize');
+    return saved ? Number(saved) : 60;
+  });
+  const [gridCols] = useState(12); // 横のマス数
+  const [gridRows] = useState(8);  // 縦のマス数
+
   const gridContainerRef = useRef<HTMLDivElement>(null);
 
   // WebRTC設定（Socket.IO経由）
@@ -134,7 +132,26 @@ function App() {
   // 現在のページを取得
   const currentPage = pages.find(p => p.id === currentPageId);
   const buttons = currentPage?.buttons || [];
-  const groups = currentPage?.groups || [];
+
+  // Phase 2: タスク8.1 - 複数選択ロジックをカスタムフックに抽出
+  const {
+    selectedButtons,
+    toggleSelection,
+    selectAll,
+    clearSelection,
+    setSelectedButtons,
+  } = useMultiSelection(buttons);
+
+  // Phase 2: タスク10.2 - 矩形選択状態
+  const [selectionRect, setSelectionRect] = useState<SelectionRectangleType | null>(null);
+
+  // 矩形選択完了直後のクリックを無視するためのフラグ
+  const justCompletedSelectionRef = useRef(false);
+
+  // グリッドサイズをローカルストレージに保存
+  useEffect(() => {
+    localStorage.setItem('gridSize', String(gridSize));
+  }, [gridSize]);
 
   // syncModeが変更されたらrefも更新
   useEffect(() => {
@@ -143,8 +160,13 @@ function App() {
   }, [syncMode]);
 
   // --- 履歴管理 ---
+  // タスク5.1: 複数ボタン操作のUndo/Redo対応
+  // - 一括編集、一括削除、一括移動、一括コピペを各1つのUndoステップとして記録
+  // - 既存のスナップショット方式（history: Page[][]）を使用
+  // - 選択状態（selectedButtons）は履歴に含まず、Undo/Redo後も維持
 
   // ページが変更されるたびに履歴に追加
+  // 複数ボタンの一括操作も1つのステップとして自動的に記録される
   useEffect(() => {
     // Undo/Redoの操作中は履歴を追加しない
     if (isUndoRedoAction.current) {
@@ -306,6 +328,21 @@ function App() {
                 setPages(currentPreset.pages);
                 setCurrentPageId(currentPreset.pages[0]?.id || '');
                 setTargets(currentPreset.targets);
+
+                // グリッドサイズを復元（存在しない場合はデフォルトの60を使用）
+                if (currentPreset.gridSize !== undefined) {
+                  setGridSize(currentPreset.gridSize);
+                }
+
+                // OSC受信ポートを復元（存在しない場合はデフォルトの9001を使用）
+                if (currentPreset.oscReceivePort !== undefined) {
+                  setOscReceivePort(currentPreset.oscReceivePort);
+                }
+
+                // 右クリック再送信設定を復元（存在しない場合はデフォルトのfalseを使用）
+                if (currentPreset.enableRightClickResend !== undefined) {
+                  setEnableRightClickResend(currentPreset.enableRightClickResend);
+                }
               }
             } else {
               // 保存されたIDが見つからない場合は最初のプリセットを使用
@@ -313,6 +350,21 @@ function App() {
               setPages(migratedPresets[0].pages);
               setCurrentPageId(migratedPresets[0].pages[0]?.id || '');
               setTargets(migratedPresets[0].targets);
+
+              // グリッドサイズを復元（存在しない場合はデフォルトの60を使用）
+              if (migratedPresets[0].gridSize !== undefined) {
+                setGridSize(migratedPresets[0].gridSize);
+              }
+
+              // OSC受信ポートを復元（存在しない場合はデフォルトの9001を使用）
+              if (migratedPresets[0].oscReceivePort !== undefined) {
+                setOscReceivePort(migratedPresets[0].oscReceivePort);
+              }
+
+              // 右クリック再送信設定を復元（存在しない場合はデフォルトのfalseを使用）
+              if (migratedPresets[0].enableRightClickResend !== undefined) {
+                setEnableRightClickResend(migratedPresets[0].enableRightClickResend);
+              }
             }
             return;
           }
@@ -330,6 +382,9 @@ function App() {
             groups: []
           }],
           targets: [{ id: 'default', name: 'Default', host: 'localhost', port: 9000, enabled: true }],
+          gridSize: 60,
+          oscReceivePort: 9001,
+          enableRightClickResend: false,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
@@ -463,63 +518,6 @@ function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [buttons]);
 
-  // 全ボタンが収まるようにズーム・パンを調整
-  const fitToContent = () => {
-    if (buttons.length === 0) {
-      // ボタンがない場合はリセット
-      setZoom(1.0);
-      setPanOffset({ x: 0, y: 0 });
-      return;
-    }
-
-    // 全ボタンのバウンディングボックスを計算
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-
-    buttons.forEach(btn => {
-      minX = Math.min(minX, btn.x);
-      minY = Math.min(minY, btn.y);
-      maxX = Math.max(maxX, btn.x + btn.width);
-      maxY = Math.max(maxY, btn.y + btn.height);
-    });
-
-    // マージンを追加（グリッド単位）
-    const margin = 2;
-    minX -= margin;
-    minY -= margin;
-    maxX += margin;
-    maxY += margin;
-
-    // ワールド座標でのサイズ（ピクセル）
-    const contentWidth = (maxX - minX) * (GRID_SIZE + 4);
-    const contentHeight = (maxY - minY) * (GRID_SIZE + 4);
-
-    // コンテナのサイズを取得
-    if (!gridContainerRef.current) return;
-    const containerRect = gridContainerRef.current.getBoundingClientRect();
-    const containerWidth = containerRect.width;
-    const containerHeight = containerRect.height;
-
-    // フィットするズームレベルを計算（マージン10%）
-    const zoomX = (containerWidth * 0.9) / contentWidth;
-    const zoomY = (containerHeight * 0.9) / contentHeight;
-    let newZoom = Math.min(zoomX, zoomY);
-
-    // ズーム範囲を制限
-    newZoom = Math.max(0.25, Math.min(4.0, newZoom));
-
-    // コンテンツを中央に配置するためのパンオフセットを計算
-    const contentCenterX = (minX + maxX) / 2 * (GRID_SIZE + 4);
-    const contentCenterY = (minY + maxY) / 2 * (GRID_SIZE + 4);
-
-    const newPanX = containerWidth / 2 - contentCenterX * newZoom;
-    const newPanY = containerHeight / 2 - contentCenterY * newZoom;
-
-    setZoom(newZoom);
-    setPanOffset({ x: newPanX, y: newPanY });
-  };
 
   // --- プリセット自動保存 ---
 
@@ -534,6 +532,9 @@ function App() {
           ...preset,
           pages: [...pages],
           targets: [...targets],
+          gridSize,
+          oscReceivePort,
+          enableRightClickResend,
           updatedAt: new Date().toISOString(),
         };
       }
@@ -541,7 +542,7 @@ function App() {
     });
 
     setPresets(updatedPresets);
-  }, [pages, targets]); // pages または targets が変更されたら自動保存
+  }, [pages, targets, gridSize, oscReceivePort, enableRightClickResend]); // 設定が変更されたら自動保存
 
   // プリセットが変更されたらLocalStorageに保存
   useEffect(() => {
@@ -582,16 +583,52 @@ function App() {
       // 以下はEditモードのみ
       if (mode !== 'edit') return;
 
-      // Ctrl+C / Cmd+C: コピー
-      if (ctrlKey && e.key === 'c' && selectedButton) {
+      // タスク2.3: Ctrl+A / Cmd+A: 全選択
+      if (ctrlKey && e.key === 'a') {
         e.preventDefault();
-        copyButton(selectedButton);
+
+        // Phase 2: タスク8.1 - useMultiSelectionフックのselectAll()を使用
+        selectAll();
       }
 
-      // Ctrl+V / Cmd+V: ペースト
-      if (ctrlKey && e.key === 'v' && copiedButton) {
+      // タスク4.1: Delete / Backspace: 一括削除
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedButtons.size >= 2) {
         e.preventDefault();
-        pasteButton();
+
+        // 確認ダイアログを表示
+        const count = selectedButtons.size;
+        const confirmed = confirm(`${count}個のボタンを削除しますか？`);
+
+        if (confirmed) {
+          // 選択されたボタンを削除
+          deleteSelectedButtons();
+        }
+      }
+
+      // Ctrl+C / Cmd+C: コピー（複数ボタン対応 - タスク4.3）
+      if (ctrlKey && e.key === 'c') {
+        e.preventDefault();
+
+        // 複数選択されている場合は複数ボタンをコピー
+        if (selectedButtons.size >= 2) {
+          copySelectedButtons();
+        } else if (selectedButton) {
+          // 単一選択の場合は既存のコピー機能を使用
+          copyButton(selectedButton);
+        }
+      }
+
+      // Ctrl+V / Cmd+V: ペースト（複数ボタン対応 - タスク4.3）
+      if (ctrlKey && e.key === 'v') {
+        e.preventDefault();
+
+        // 複数ボタンがコピーされている場合は複数ペースト
+        if (copiedButtons.length >= 2) {
+          pasteButtons();
+        } else if (copiedButton) {
+          // 単一ボタンの場合は既存のペースト機能を使用
+          pasteButton();
+        }
       }
 
       // Ctrl+Z / Cmd+Z: Undo
@@ -613,7 +650,7 @@ function App() {
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [mode, selectedButton, copiedButton, historyIndex, history, pages, currentPageId]);
+  }, [mode, selectedButton, copiedButton, copiedButtons, historyIndex, history, pages, currentPageId, selectedButtons]);
 
   // --- ヘルパー関数 ---
 
@@ -627,7 +664,7 @@ function App() {
     );
   };
 
-  // 空いている位置を探す関数（無限グリッド対応）
+  // 空いている位置を探す関数
   const findEmptyPosition = (width: number, height: number): { x: number; y: number } | null => {
     // ボタンがない場合は(0,0)に配置
     if (buttons.length === 0) {
@@ -661,11 +698,22 @@ function App() {
   // --- イベントハンドラー（ユーザーの操作に反応する関数）---
 
   // モードを切り替える関数
+  // タスク7.1: Playモードでの複数選択無効化 (Requirement 11.2)
   const toggleMode = () => {
-    setMode(mode === 'edit' ? 'play' : 'edit');
+    const newMode = mode === 'edit' ? 'play' : 'edit';
+    setMode(newMode);
+
+    // Editモード → Playモード切り替え時にselectedButtonsをクリア
+    if (newMode === 'play') {
+      clearSelection();
+      console.log('Playモードに切り替え: 複数選択をクリア');
+    }
   };
 
   // Undo機能
+  // タスク5.1: 複数ボタン操作のUndo対応 (Requirement 8.2)
+  // - 一括削除、一括移動、一括コピペを完全に元に戻す
+  // - 選択状態（selectedButtons）は維持される
   const undo = () => {
     if (historyIndex > 0) {
       isUndoRedoAction.current = true;
@@ -673,10 +721,14 @@ function App() {
       setHistoryIndex(newIndex);
       setPages(history[newIndex]);
       console.log('Undo実行');
+      // 注: selectedButtonsは変更されないため、選択状態は維持される
     }
   };
 
   // Redo機能
+  // タスク5.1: 複数ボタン操作のRedo対応 (Requirement 8.3)
+  // - 取り消した一括操作を再実行
+  // - 選択状態（selectedButtons）は維持される
   const redo = () => {
     if (historyIndex < history.length - 1) {
       isUndoRedoAction.current = true;
@@ -684,6 +736,7 @@ function App() {
       setHistoryIndex(newIndex);
       setPages(history[newIndex]);
       console.log('Redo実行');
+      // 注: selectedButtonsは変更されないため、選択状態は維持される
     }
   };
 
@@ -741,56 +794,90 @@ function App() {
     updateCurrentPageButtons(buttons.filter(btn => btn.id !== id));
   };
 
+  // タスク4.1: 選択された複数のボタンを一括削除する関数
+  // タスク5.1統合: Undo/Redo対応 (Requirement 8.4)
+  // - updateCurrentPageButtons()により、1つのUndoステップとして記録される
+  // - Ctrl+Zで一括削除を完全に元に戻せる
+  // タスク6.1: LAN同期対応 (Requirement 9.1, 9.3, 9.4)
+  // - ホストモードの場合、一括削除メッセージを配信
+  const deleteSelectedButtons = () => {
+    // 削除対象のボタンIDリストを保存（LAN同期用）
+    const buttonIdsToDelete = Array.from(selectedButtons);
+
+    // 選択されたボタンIDを除外したボタンリストを作成
+    const remainingButtons = buttons.filter(btn => !selectedButtons.has(btn.id));
+
+    // ボタンリストを更新（Undo履歴にも自動で追加される）
+    updateCurrentPageButtons(remainingButtons);
+
+    // 選択状態をクリア
+    clearSelection();
+
+    // タスク6.1: ホストモードの場合は一括削除を配信 (Requirement 9.1, 9.3)
+    if (syncMode === 'host') {
+      broadcastState({
+        type: 'button-bulk-delete',
+        data: {
+          buttonIds: buttonIdsToDelete
+        },
+        timestamp: new Date().toISOString()
+      });
+      console.log('✅ 一括削除を配信:', buttonIdsToDelete.length, '個のボタン');
+    }
+  };
+
   // ボタンを更新する関数
-  const updateButton = (updatedButton: PonButton) => {
-    updateCurrentPageButtons(buttons.map(btn =>
-      btn.id === updatedButton.id ? updatedButton : btn
-    ));
+  const updateButton = (updatedButton: PonButton | Partial<PonButton>) => {
+    // 単一ボタンモードでは完全なPonButtonを受け取る
+    // 複数ボタンモードでは使用しないため、型ガードで安全に処理
+    if ('id' in updatedButton && updatedButton.id) {
+      updateCurrentPageButtons(buttons.map(btn =>
+        btn.id === updatedButton.id ? updatedButton as PonButton : btn
+      ));
+    }
   };
 
-  // --- グループ管理関数 ---
+  // タスク6.1: 選択された複数のボタンを一括更新する関数
+  // タスク5.1統合: Undo/Redo対応 (Requirement 8.4)
+  // - updateCurrentPageButtons()により、1つのUndoステップとして記録される
+  // タスク6.1: LAN同期対応 (Requirement 9.1, 9.3)
+  // - ホストモードの場合、一括更新メッセージを配信
+  // TODO: Phase 2でMultiButtonEditorから使用される予定
+  // @ts-ignore - Phase 2で使用される予定
+  const updateSelectedButtons = (updates: Partial<PonButton>) => {
+    // 更新対象のボタンIDリストを保存（LAN同期用）
+    const buttonIdsToUpdate = Array.from(selectedButtons);
 
-  // グループを追加する関数
-  const addGroup = () => {
-    const newGroup: ButtonGroup = {
-      id: `group-${Date.now()}`,
-      name: 'New Group',
-      x: 0,
-      y: 0,
-      width: 4,
-      height: 3,
-      color: '#3a7ca5',
-    };
-    const updatedGroups = [...groups, newGroup];
-    const updatedPage: Page = {
-      ...currentPage!,
-      groups: updatedGroups,
-    };
-    setPages(pages.map(p => p.id === currentPageId ? updatedPage : p));
-    setSelectedGroup(newGroup);
-  };
+    // 選択された全てのボタンに更新を適用
+    const updatedButtons = buttons.map(btn => {
+      if (selectedButtons.has(btn.id)) {
+        return { ...btn, ...updates };
+      }
+      return btn;
+    });
 
-  // グループを削除する関数
-  const deleteGroup = (id: string) => {
-    const updatedGroups = groups.filter(g => g.id !== id);
-    const updatedPage: Page = {
-      ...currentPage!,
-      groups: updatedGroups,
-    };
-    setPages(pages.map(p => p.id === currentPageId ? updatedPage : p));
-    setSelectedGroup(null);
-  };
+    // ボタンリストを更新（Undo履歴にも自動で追加される）
+    updateCurrentPageButtons(updatedButtons);
 
-  // グループを更新する関数
-  const updateGroup = (updatedGroup: ButtonGroup) => {
-    const updatedGroups = groups.map(g =>
-      g.id === updatedGroup.id ? updatedGroup : g
-    );
-    const updatedPage: Page = {
-      ...currentPage!,
-      groups: updatedGroups,
-    };
-    setPages(pages.map(p => p.id === currentPageId ? updatedPage : p));
+    // タスク6.1: ホストモードの場合は一括更新を配信 (Requirement 9.1, 9.3)
+    if (syncMode === 'host') {
+      broadcastState({
+        type: 'button-bulk-update',
+        data: {
+          buttonIds: buttonIdsToUpdate,
+          updates
+        },
+        timestamp: new Date().toISOString()
+      });
+
+      // メッセージサイズ測定（タスク6.1: Requirement 9.1）
+      const messageSize = JSON.stringify({
+        type: 'button-bulk-update',
+        data: { buttonIds: buttonIdsToUpdate, updates },
+        timestamp: new Date().toISOString()
+      }).length;
+      console.log('✅ 一括更新を配信:', buttonIdsToUpdate.length, '個のボタン, メッセージサイズ:', messageSize, 'bytes (', (messageSize / 1024).toFixed(2), 'KB)');
+    }
   };
 
   // --- ページ管理関数 ---
@@ -902,6 +989,21 @@ function App() {
       setPages(initializedPages);
       setCurrentPageId(preset.pages[0]?.id || '');
       setTargets(preset.targets);
+
+      // グリッドサイズを復元（存在しない場合はデフォルトの60を使用）
+      if (preset.gridSize !== undefined) {
+        setGridSize(preset.gridSize);
+      }
+
+      // OSC受信ポートを復元（存在しない場合はデフォルトの9001を使用）
+      if (preset.oscReceivePort !== undefined) {
+        setOscReceivePort(preset.oscReceivePort);
+      }
+
+      // 右クリック再送信設定を復元（存在しない場合はデフォルトのfalseを使用）
+      if (preset.enableRightClickResend !== undefined) {
+        setEnableRightClickResend(preset.enableRightClickResend);
+      }
     }
   };
 
@@ -917,6 +1019,9 @@ function App() {
         buttons: []
       }],
       targets: [{ id: 'default', name: 'Default', host: 'localhost', port: 9000, enabled: true }],
+      gridSize,
+      oscReceivePort,
+      enableRightClickResend,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -938,6 +1043,21 @@ function App() {
       setPages(filteredPresets[0].pages);
       setCurrentPageId(filteredPresets[0].pages[0]?.id || '');
       setTargets(filteredPresets[0].targets);
+
+      // グリッドサイズを復元
+      if (filteredPresets[0].gridSize !== undefined) {
+        setGridSize(filteredPresets[0].gridSize);
+      }
+
+      // OSC受信ポートを復元
+      if (filteredPresets[0].oscReceivePort !== undefined) {
+        setOscReceivePort(filteredPresets[0].oscReceivePort);
+      }
+
+      // 右クリック再送信設定を復元
+      if (filteredPresets[0].enableRightClickResend !== undefined) {
+        setEnableRightClickResend(filteredPresets[0].enableRightClickResend);
+      }
     }
   };
 
@@ -1059,6 +1179,21 @@ function App() {
       setPages(migratedPreset.pages);
       setCurrentPageId(migratedPreset.pages[0]?.id || '');
       setTargets(migratedPreset.targets);
+
+      // グリッドサイズを復元（存在しない場合はデフォルトの60を使用）
+      if (migratedPreset.gridSize !== undefined) {
+        setGridSize(migratedPreset.gridSize);
+      }
+
+      // OSC受信ポートを復元（存在しない場合はデフォルトの9001を使用）
+      if (migratedPreset.oscReceivePort !== undefined) {
+        setOscReceivePort(migratedPreset.oscReceivePort);
+      }
+
+      // 右クリック再送信設定を復元（存在しない場合はデフォルトのfalseを使用）
+      if (migratedPreset.enableRightClickResend !== undefined) {
+        setEnableRightClickResend(migratedPreset.enableRightClickResend);
+      }
 
       console.log(`プリセット「${migratedPreset.name}」をインポートしました。`);
     } catch (error) {
@@ -1477,84 +1612,159 @@ function App() {
     console.log(`🎹 ボタン選択: ${button.label}、MIDI入力待機中...`);
   };
 
-  // --- ズーム・パン関連ハンドラー ---
+  // Phase 2: タスク10.3 - AABB矩形交差判定
+  const isIntersecting = (
+    buttonX: number,
+    buttonY: number,
+    buttonWidth: number,
+    buttonHeight: number,
+    rectLeft: number,
+    rectTop: number,
+    rectRight: number,
+    rectBottom: number
+  ): boolean => {
+    const buttonLeft = buttonX;
+    const buttonTop = buttonY;
+    const buttonRight = buttonX + buttonWidth;
+    const buttonBottom = buttonY + buttonHeight;
 
-  // マウスホイールでズーム
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-
-    // ズームの変化量を計算（deltaYの符号で拡大/縮小を判定）
-    const zoomDelta = e.deltaY > 0 ? 0.9 : 1.1; // 10%ずつ変化
-    let newZoom = zoom * zoomDelta;
-
-    // ズームの範囲を制限 (0.25 ~ 4.0)
-    newZoom = Math.max(0.25, Math.min(4.0, newZoom));
-
-    // マウスカーソル位置を中心にズーム
-    if (gridContainerRef.current) {
-      const rect = gridContainerRef.current.getBoundingClientRect();
-      const mouseX = e.clientX - rect.left;
-      const mouseY = e.clientY - rect.top;
-
-      // ズーム前のマウス位置（ワールド座標）
-      const worldX = (mouseX - panOffset.x) / zoom;
-      const worldY = (mouseY - panOffset.y) / zoom;
-
-      // ズーム後も同じワールド座標がマウス位置になるようにパンを調整
-      const newPanX = mouseX - worldX * newZoom;
-      const newPanY = mouseY - worldY * newZoom;
-
-      setPanOffset({ x: newPanX, y: newPanY });
-    }
-
-    setZoom(newZoom);
+    return !(
+      buttonRight < rectLeft ||
+      buttonLeft > rectRight ||
+      buttonBottom < rectTop ||
+      buttonTop > rectBottom
+    );
   };
 
-  // 中ボタンドラッグでパン開始
+  // Phase 2: タスク10.2 - 矩形選択マウスハンドラー
   const handleMouseDown = (e: React.MouseEvent) => {
-    if (e.button === 1) { // 中ボタン
-      e.preventDefault();
-      setIsPanning(true);
-      setPanStart({ x: e.clientX - panOffset.x, y: e.clientY - panOffset.y });
+    // Phase 2: タスク10.2 - 左クリックでの矩形選択（Editモードのみ）
+    if (e.button === 0 && mode === 'edit') {
+      const target = e.target as HTMLElement;
+
+      // ボタンをクリックした場合は矩形選択しない
+      if (target.closest('.grid-button')) {
+        return;
+      }
+
+      // グリッド空白エリアをクリックした場合、矩形選択開始
       if (gridContainerRef.current) {
-        gridContainerRef.current.style.cursor = 'grabbing';
+        const rect = gridContainerRef.current.getBoundingClientRect();
+        const worldX = e.clientX - rect.left;
+        const worldY = e.clientY - rect.top;
+
+        setSelectionRect({
+          isActive: true,
+          startX: worldX,
+          startY: worldY,
+          endX: worldX,
+          endY: worldY,
+        });
       }
     }
   };
 
-  // パン中の移動
+  // 矩形選択のドラッグ
   const handleMouseMove = (e: React.MouseEvent) => {
-    if (isPanning) {
-      const newPanX = e.clientX - panStart.x;
-      const newPanY = e.clientY - panStart.y;
-      setPanOffset({ x: newPanX, y: newPanY });
+    // Phase 2: タスク10.2 - 矩形選択中のドラッグ
+    if (selectionRect?.isActive && gridContainerRef.current) {
+      const rect = gridContainerRef.current.getBoundingClientRect();
+      const worldX = e.clientX - rect.left;
+      const worldY = e.clientY - rect.top;
+
+      setSelectionRect({
+        ...selectionRect,
+        endX: worldX,
+        endY: worldY,
+      });
     }
   };
 
-  // パン終了
+  // 矩形選択の完了
   const handleMouseUp = (e: React.MouseEvent) => {
-    if (e.button === 1) { // 中ボタン
-      setIsPanning(false);
-      if (gridContainerRef.current) {
-        gridContainerRef.current.style.cursor = 'default';
+    // Phase 2: タスク10.3 - 矩形選択の完了とヒットテスト
+    if (e.button === 0 && selectionRect?.isActive) {
+      e.preventDefault(); // デフォルト動作を防ぐ
+      e.stopPropagation(); // 親要素へのイベント伝播を防ぐ
+
+      const { startX, startY, endX, endY } = selectionRect;
+
+      // 座標正規化（逆方向ドラッグ対応）
+      const left = Math.min(startX, endX);
+      const top = Math.min(startY, endY);
+      const right = Math.max(startX, endX);
+      const bottom = Math.max(startY, endY);
+
+      // 最小矩形サイズ閾値（3px未満はキャンセル）
+      const width = right - left;
+      const height = bottom - top;
+
+      if (width < 3 || height < 3) {
+        // 最小サイズ未満の場合、矩形選択をキャンセル
+        setSelectionRect(null);
+        return;
       }
+
+      // ピクセル座標→グリッド座標に変換
+      const GAP = 4;
+      const gridLeft = left / (gridSize + GAP);
+      const gridTop = top / (gridSize + GAP);
+      const gridRight = right / (gridSize + GAP);
+      const gridBottom = bottom / (gridSize + GAP);
+
+      // AABB判定で矩形内のボタンを検索
+      const hitButtons: string[] = [];
+      buttons.forEach(btn => {
+        if (isIntersecting(
+          btn.x,
+          btn.y,
+          btn.width,
+          btn.height,
+          gridLeft,
+          gridTop,
+          gridRight,
+          gridBottom
+        )) {
+          hitButtons.push(btn.id);
+        }
+      });
+
+      // 選択状態を更新
+      if (hitButtons.length > 0) {
+        // 既存の単一選択ボタンも含める
+        const combinedSelection = new Set(hitButtons);
+        if (selectedButton && !combinedSelection.has(selectedButton.id)) {
+          combinedSelection.add(selectedButton.id);
+        }
+        setSelectedButtons(combinedSelection);
+        // 単一選択モードを解除（複数選択モードに移行）
+        setSelectedButton(null);
+
+        // 矩形選択完了フラグをセット（次のonClickを無視）
+        justCompletedSelectionRef.current = true;
+        // 少し遅延してフラグをリセット
+        setTimeout(() => {
+          justCompletedSelectionRef.current = false;
+        }, 50);
+      }
+
+      // 矩形選択終了
+      setSelectionRect(null);
     }
   };
 
-  // グローバルなマウスアップ（画面外でボタンを離した場合）
+  // グローバルなマウスアップ（画面外で矩形選択を終了した場合）
   useEffect(() => {
     const handleGlobalMouseUp = () => {
-      if (isPanning) {
-        setIsPanning(false);
-        if (gridContainerRef.current) {
-          gridContainerRef.current.style.cursor = 'default';
-        }
+      // Phase 2: タスク10.2 - 矩形選択が画面外で終了した場合もキャンセル
+      if (selectionRect?.isActive) {
+        setSelectionRect(null);
       }
     };
 
     window.addEventListener('mouseup', handleGlobalMouseUp);
     return () => window.removeEventListener('mouseup', handleGlobalMouseUp);
-  }, [isPanning]);
+  }, [selectionRect]);
 
   // OSCを送信する関数（Socket.IO版 - 複数送信先対応、トグル対応、シーケンス対応）
   const sendOSC = (button: PonButton, forceCurrentState = false) => {
@@ -1768,6 +1978,88 @@ function App() {
     console.log('ボタンをペーストしました:', newButton.label);
   };
 
+  // 複数ボタンをコピーする関数（タスク4.3）
+  // Requirement 7.1: Ctrl+C/Cmd+Cで選択された全てのボタンをコピー
+  const copySelectedButtons = () => {
+    if (selectedButtons.size < 2) return;
+
+    // 選択されたボタンを取得
+    const buttonsToCopy = buttons.filter((btn) => selectedButtons.has(btn.id));
+
+    // copiedButtonsに保存
+    setCopiedButtons(buttonsToCopy);
+
+    // 既存の単一コピーはクリア
+    setCopiedButton(null);
+
+    console.log(`${buttonsToCopy.length}個のボタンをコピーしました`);
+  };
+
+  // 複数ボタンをペーストする関数（タスク4.3）
+  // Requirement 7.2-7.5: 相対位置を保持し、重なりを避けてペースト
+  // タスク5.1統合: Undo/Redo対応 (Requirement 8.4)
+  // - updateCurrentPageButtons()により、1つのUndoステップとして記録される
+  // - Ctrl+Zで一括ペーストを完全に元に戻せる
+  const pasteButtons = () => {
+    if (copiedButtons.length < 2) return;
+
+    // 1. 相対位置関係を計算（左上のボタンを基準にする - Requirement 7.3）
+    const minX = Math.min(...copiedButtons.map((b) => b.x));
+    const minY = Math.min(...copiedButtons.map((b) => b.y));
+
+    // 2. 重なりをチェックして、空いている位置を探す（Requirement 7.4）
+    const findNonOverlappingOffset = (): { x: number; y: number } => {
+      // 最大10回まで位置を試す（+1, +2, +3, ... のオフセット）
+      for (let attempt = 1; attempt <= 10; attempt++) {
+        const offsetX = attempt;
+        const offsetY = attempt;
+
+        // この位置で全てのボタンが重ならないかチェック
+        const testButtons = copiedButtons.map((copiedBtn) => ({
+          x: copiedBtn.x - minX + offsetX,
+          y: copiedBtn.y - minY + offsetY,
+          width: copiedBtn.width,
+          height: copiedBtn.height,
+        }));
+
+        // 全てのテストボタンが既存ボタンと重ならないかチェック
+        const hasAnyOverlap = testButtons.some((testBtn) =>
+          buttons.some((existingBtn) => isOverlapping(testBtn, existingBtn))
+        );
+
+        if (!hasAnyOverlap) {
+          return { x: offsetX, y: offsetY };
+        }
+      }
+
+      // 見つからない場合はデフォルトのオフセット（+1, +1）
+      return { x: 1, y: 1 };
+    };
+
+    const offset = findNonOverlappingOffset();
+
+    // 3. 新しいボタンを作成（相対位置関係を保持 - Requirement 7.3）
+    const timestamp = Date.now();
+    const newButtons: PonButton[] = copiedButtons.map((copiedBtn, index) => ({
+      ...copiedBtn,
+      id: `button-${timestamp}-${index}`, // ユニークなIDを生成
+      x: copiedBtn.x - minX + offset.x,
+      y: copiedBtn.y - minY + offset.y,
+    }));
+
+    // 4. ボタンを追加（Undo履歴に記録される）
+    updateCurrentPageButtons([...buttons, ...newButtons]);
+
+    // 5. ペーストしたボタンを選択状態にする（Requirement 7.5）
+    const newButtonIds = new Set(newButtons.map((btn) => btn.id));
+    setSelectedButtons(newButtonIds);
+
+    // 単一選択はクリア
+    setSelectedButton(null);
+
+    console.log(`${newButtons.length}個のボタンをペーストしました（オフセット: +${offset.x}, +${offset.y}）`);
+  };
+
   // --- OSC送信先管理関数 ---
 
   // 送信先を追加する関数
@@ -1822,10 +2114,21 @@ function App() {
     }
   };
 
-  // 送信先のテスト（Ping）を実行する関数
+  // 送信先のテスト（TCP接続チェック）を実行する関数
   const testTarget = async (target: OscTarget): Promise<boolean> => {
     if (!socket.current || !rtcConnected) {
       console.error('Socket.IOが接続されていません');
+      return false;
+    }
+
+    // 入力値の基本チェック
+    if (!target.host || target.host.trim() === '') {
+      alert('ホスト名が入力されていません。');
+      return false;
+    }
+
+    if (!target.port || target.port < 1 || target.port > 65535) {
+      alert('ポート番号が無効です (1-65535の範囲で入力してください)。');
       return false;
     }
 
@@ -1836,14 +2139,20 @@ function App() {
         resolve(false);
       }, 3000);
 
-      // テストOSCメッセージを送信し、結果を待つ
+      // TCP接続テストを実行
       socket.current!.emit('test-osc', {
         host: target.host,
         port: target.port,
-      }, (response: { success: boolean }) => {
+      }, (response: { success: boolean; error?: string }) => {
         clearTimeout(timeout);
-        console.log(`テスト結果: ${target.name} - ${response.success ? '成功' : '失敗'}`);
-        resolve(response.success);
+
+        if (response.success) {
+          console.log(`✅ 接続成功: ${target.name} (${target.host}:${target.port})`);
+          resolve(true);
+        } else {
+          console.error(`❌ 接続失敗: ${target.name} - ${response.error || '不明なエラー'}`);
+          resolve(false);
+        }
       });
     });
   };
@@ -1977,10 +2286,18 @@ function App() {
   // 同期メッセージを受信（ゲストのみ）
   const handleSyncReceived = (syncMessage: SyncMessage) => {
     const currentSyncMode = syncModeRef.current;
+
+    // タスク11.2: LAN同期レイテンシ測定 (Requirement 9.2)
+    // タイムスタンプから経過時間を計算（目標: 200ms以内）
+    const latencyMs = syncMessage.timestamp
+      ? Date.now() - new Date(syncMessage.timestamp).getTime()
+      : 0;
+
     console.log('🔄 handleSyncReceived実行:', {
       syncMode: currentSyncMode,
       messageType: syncMessage.type,
-      data: syncMessage.data
+      data: syncMessage.data,
+      latencyMs: latencyMs > 0 ? `${latencyMs}ms` : 'N/A'
     });
 
     if (currentSyncMode !== 'guest') {
@@ -2046,6 +2363,88 @@ function App() {
         }
         break;
 
+      // タスク6.2: 複数ボタンの一括更新メッセージを受信 (Requirement 9.2)
+      case 'button-bulk-update':
+        console.log('📝 一括更新を実行:', syncMessage.data.buttonIds?.length, '個のボタン');
+        // タスク11.2: レイテンシが200msを超えた場合は警告 (Requirement 9.2)
+        if (latencyMs > 200) {
+          console.warn(`⚠️ LAN同期レイテンシが目標値を超過: ${latencyMs}ms (目標: 200ms以内)`);
+        }
+        // 現在のページのボタンリストを取得
+        setPages(prev => {
+          return prev.map(page => {
+            if (page.id === currentPageId) {
+              // 指定されたボタンIDに一括更新を適用
+              const updatedButtons = page.buttons.map(btn => {
+                if (syncMessage.data.buttonIds.includes(btn.id)) {
+                  return { ...btn, ...syncMessage.data.updates };
+                }
+                return btn;
+              });
+              console.log('  - 更新されたボタン数:', updatedButtons.filter((btn) =>
+                syncMessage.data.buttonIds.includes(btn.id)
+              ).length);
+              return { ...page, buttons: updatedButtons };
+            }
+            return page;
+          });
+        });
+        break;
+
+      // タスク6.2: 複数ボタンの一括削除メッセージを受信 (Requirement 9.2)
+      case 'button-bulk-delete':
+        console.log('🗑️ 一括削除を実行:', syncMessage.data.buttonIds?.length, '個のボタン');
+        // タスク11.2: レイテンシが200msを超えた場合は警告 (Requirement 9.2)
+        if (latencyMs > 200) {
+          console.warn(`⚠️ LAN同期レイテンシが目標値を超過: ${latencyMs}ms (目標: 200ms以内)`);
+        }
+        // 現在のページのボタンリストから指定されたボタンを削除
+        setPages(prev => {
+          return prev.map(page => {
+            if (page.id === currentPageId) {
+              const remainingButtons = page.buttons.filter(btn =>
+                !syncMessage.data.buttonIds.includes(btn.id)
+              );
+              console.log('  - 削除前:', page.buttons.length, '個');
+              console.log('  - 削除後:', remainingButtons.length, '個');
+              return { ...page, buttons: remainingButtons };
+            }
+            return page;
+          });
+        });
+        break;
+
+      // タスク6.2: 複数ボタンの一括移動メッセージを受信 (Requirement 9.2)
+      case 'button-bulk-move':
+        console.log('🚚 一括移動を実行:', syncMessage.data.buttonIds?.length, '個のボタン, offset:', syncMessage.data.offsetX, syncMessage.data.offsetY);
+        // タスク11.2: レイテンシが200msを超えた場合は警告 (Requirement 9.2)
+        if (latencyMs > 200) {
+          console.warn(`⚠️ LAN同期レイテンシが目標値を超過: ${latencyMs}ms (目標: 200ms以内)`);
+        }
+        // 現在のページのボタンリストで指定されたボタンを移動
+        setPages(prev => {
+          return prev.map(page => {
+            if (page.id === currentPageId) {
+              const movedButtons = page.buttons.map(btn => {
+                if (syncMessage.data.buttonIds.includes(btn.id)) {
+                  return {
+                    ...btn,
+                    x: btn.x + syncMessage.data.offsetX,
+                    y: btn.y + syncMessage.data.offsetY
+                  };
+                }
+                return btn;
+              });
+              console.log('  - 移動されたボタン数:', movedButtons.filter((btn) =>
+                syncMessage.data.buttonIds.includes(btn.id)
+              ).length);
+              return { ...page, buttons: movedButtons };
+            }
+            return page;
+          });
+        });
+        break;
+
       default:
         console.warn('⚠️ 未知のメッセージタイプ:', syncMessage.type);
     }
@@ -2055,6 +2454,18 @@ function App() {
 
   // ドラッグ開始時の処理
   const handleDragStart = (button: PonButton) => {
+    // ドラッグするボタンが複数選択に含まれていない場合、そのボタンを単独選択
+    if (selectedButtons.size >= 2 && !selectedButtons.has(button.id)) {
+      // 複数選択を解除して、このボタンを単独選択
+      setSelectedButtons(new Set());
+      setSelectedButton(button);
+    } else if (selectedButtons.size >= 2 && selectedButtons.has(button.id)) {
+      // 複数選択の一部をドラッグする場合は、単独選択をクリア
+      setSelectedButton(null);
+    } else if (selectedButtons.size === 0) {
+      // 複数選択がない場合は、このボタンを単独選択
+      setSelectedButton(button);
+    }
     setDraggingButton(button);
   };
 
@@ -2062,17 +2473,6 @@ function App() {
   const handleDragEnd = () => {
     setDraggingButton(null);
     setPreviewPosition(null);  // プレビューを消す
-  };
-
-  // グループのドラッグ開始時の処理
-  const handleGroupDragStart = (group: ButtonGroup) => {
-    setDraggingGroup(group);
-  };
-
-  // グループのドラッグ終了時の処理
-  const handleGroupDragEnd = () => {
-    setDraggingGroup(null);
-    setPreviewPosition(null);
   };
 
   // グリッド上でのドロップ処理
@@ -2083,60 +2483,91 @@ function App() {
     if (!gridContainerRef.current) return;
     const rect = gridContainerRef.current.getBoundingClientRect();
 
-    // マウスの位置からワールド座標を計算（ズーム・パンを考慮）
-    const screenX = e.clientX - rect.left;
-    const screenY = e.clientY - rect.top;
-
-    // スクリーン座標→ワールド座標変換
-    const worldX = (screenX - panOffset.x) / zoom;
-    const worldY = (screenY - panOffset.y) / zoom;
+    // マウスの位置からピクセル座標を計算
+    const pixelX = e.clientX - rect.left;
+    const pixelY = e.clientY - rect.top;
 
     // グリッド座標に変換（gap=4pxを考慮）
-    const gridX = Math.floor(worldX / (GRID_SIZE + 4));
-    const gridY = Math.floor(worldY / (GRID_SIZE + 4));
-
-    // グループのドロップ処理
-    if (draggingGroup) {
-      // グループの移動距離を計算
-      const deltaX = gridX - draggingGroup.x;
-      const deltaY = gridY - draggingGroup.y;
-
-      // グループを更新
-      const updatedGroup: ButtonGroup = {
-        ...draggingGroup,
-        x: gridX,
-        y: gridY,
-      };
-
-      // グループに所属するボタンを全て移動
-      const updatedButtons = buttons.map(button => {
-        if (button.groupId === draggingGroup.id) {
-          return {
-            ...button,
-            x: button.x + deltaX,
-            y: button.y + deltaY,
-          };
-        }
-        return button;
-      });
-
-      // ページを更新
-      const updatedGroups = groups.map(g => g.id === updatedGroup.id ? updatedGroup : g);
-      const updatedPage: Page = {
-        ...currentPage!,
-        buttons: updatedButtons,
-        groups: updatedGroups,
-      };
-      setPages(pages.map(p => p.id === currentPageId ? updatedPage : p));
-
-      setDraggingGroup(null);
-      setPreviewPosition(null);
-      return;
-    }
+    const gridX = Math.floor(pixelX / (gridSize + 4));
+    const gridY = Math.floor(pixelY / (gridSize + 4));
 
     // ボタンのドロップ処理
     if (draggingButton) {
-      // 無限グリッドなので制限なし
+      // Task 4.2: 複数ボタン選択時は一括移動
+      // タスク5.1統合: Undo/Redo対応 (Requirement 8.4)
+      // - setPages()により、1つのUndoステップとして記録される
+      // - Ctrl+Zで一括移動を完全に元に戻せる
+      // タスク6.1: LAN同期対応 (Requirement 9.1, 9.4)
+      // - ホストモードの場合、一括移動メッセージを配信
+      if (selectedButtons.size >= 2 && selectedButtons.has(draggingButton.id)) {
+        // 移動距離（オフセット）を計算
+        const offsetX = gridX - draggingButton.x;
+        const offsetY = gridY - draggingButton.y;
+
+        // 全ての選択ボタンを移動後の位置で検証
+        const selectedButtonsArray = buttons.filter(btn => selectedButtons.has(btn.id));
+        const movedButtons = selectedButtonsArray.map(btn => ({
+          ...btn,
+          x: btn.x + offsetX,
+          y: btn.y + offsetY,
+        }));
+
+        // 衝突検出: 選択されていないボタンとの重なりをチェック
+        const hasOverlap = movedButtons.some(movedBtn => {
+          return buttons.some(existingBtn => {
+            // 選択ボタン同士の重なりは許可、選択されていないボタンとの重なりのみチェック
+            if (selectedButtons.has(existingBtn.id)) return false;
+            return isOverlapping(movedBtn, existingBtn);
+          });
+        });
+
+        if (hasOverlap) {
+          // 衝突が検出された場合、移動をキャンセル (Requirement 6.5)
+          console.log('複数ボタンの移動先に既にボタンがあります');
+          setDraggingButton(null);
+          setPreviewPosition(null);
+          return;
+        }
+
+        // 衝突なし: 全ての選択ボタンを新しい位置に移動
+        const updatedButtons = buttons.map(btn => {
+          if (selectedButtons.has(btn.id)) {
+            return {
+              ...btn,
+              x: btn.x + offsetX,
+              y: btn.y + offsetY,
+            };
+          }
+          return btn;
+        });
+
+        // ページを更新（Undo履歴に記録される - タスク5.1）
+        const updatedPage: Page = {
+          ...currentPage!,
+          buttons: updatedButtons,
+        };
+        setPages(pages.map(p => p.id === currentPageId ? updatedPage : p));
+
+        // タスク6.1: ホストモードの場合は一括移動を配信 (Requirement 9.1, 9.4)
+        if (syncMode === 'host') {
+          broadcastState({
+            type: 'button-bulk-move',
+            data: {
+              buttonIds: Array.from(selectedButtons),
+              offsetX,
+              offsetY
+            },
+            timestamp: new Date().toISOString()
+          });
+          console.log('✅ 一括移動を配信:', selectedButtons.size, '個のボタン, offset:', offsetX, offsetY);
+        }
+
+        setDraggingButton(null);
+        setPreviewPosition(null);
+        return;
+      }
+
+      // 単一ボタン移動（既存ロジック）
       // 新しい位置のボタンを作成
       const testButton = {
         x: gridX,
@@ -2176,23 +2607,18 @@ function App() {
     e.preventDefault();
 
     // ドラッグ中でない場合は何もしない
-    if (!draggingButton && !draggingGroup) return;
+    if (!draggingButton) return;
 
     // マウスの位置を取得（gridContainerを基準にする）
     if (!gridContainerRef.current) return;
     const rect = gridContainerRef.current.getBoundingClientRect();
-    const screenX = e.clientX - rect.left;
-    const screenY = e.clientY - rect.top;
-
-    // スクリーン座標→ワールド座標変換
-    const worldX = (screenX - panOffset.x) / zoom;
-    const worldY = (screenY - panOffset.y) / zoom;
+    const pixelX = e.clientX - rect.left;
+    const pixelY = e.clientY - rect.top;
 
     // グリッド座標に変換
-    const gridX = Math.floor(worldX / (GRID_SIZE + 4));
-    const gridY = Math.floor(worldY / (GRID_SIZE + 4));
+    const gridX = Math.floor(pixelX / (gridSize + 4));
+    const gridY = Math.floor(pixelY / (gridSize + 4));
 
-    // 無限グリッドなので制限なし
     // プレビュー位置を更新
     setPreviewPosition({ x: gridX, y: gridY });
   };
@@ -2225,6 +2651,13 @@ function App() {
           >
             {mode === 'edit' ? '📝 Edit Mode' : '▶️ Play Mode'}
           </button>
+
+          {/* タスク2.4: 選択中ボタン数インジケーター */}
+          {mode === 'edit' && selectedButtons.size >= 2 && (
+            <div className="selection-indicator">
+              ✅ {selectedButtons.size}個のボタンを選択中
+            </div>
+          )}
 
           {/* プリセット管理 */}
           {presets.length > 0 && currentPresetId && (
@@ -2309,13 +2742,17 @@ function App() {
               <button onClick={addButton} className="add-button">
                 ➕ ボタンを追加
               </button>
-              <button onClick={addGroup} className="add-button">
-                📦 グループを追加
-              </button>
               {/* コピー済みの時だけペーストボタンを表示 */}
               {copiedButton && (
                 <button onClick={pasteButton} className="paste-button">
                   📋 ペースト ({copiedButton.label})
+                </button>
+              )}
+
+              {/* タスク4.3: 複数ボタンコピー時のペーストボタン */}
+              {copiedButtons.length >= 2 && (
+                <button onClick={pasteButtons} className="paste-button">
+                  📋 ペースト ({copiedButtons.length}個のボタン)
                 </button>
               )}
               {/* Undo/Redoボタン */}
@@ -2374,7 +2811,6 @@ function App() {
       <main
         className="grid-container"
         ref={gridContainerRef}
-        onWheel={handleWheel}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
@@ -2387,8 +2823,18 @@ function App() {
             position: 'relative',
             width: '100%',
             height: '100%',
-            transform: `translate(${panOffset.x}px, ${panOffset.y}px) scale(${zoom})`,
-            transformOrigin: '0 0',
+          }}
+          onClick={(e) => {
+            // 矩形選択完了直後のクリックを無視
+            if (justCompletedSelectionRef.current) {
+              return;
+            }
+
+            // タスク2.2: 空白エリアクリックで全選択解除
+            if (e.target === e.currentTarget) {
+              clearSelection();
+              setSelectedButton(null);
+            }
           }}
         >
           {buttons.length === 0 ? (
@@ -2405,36 +2851,36 @@ function App() {
           ) : (
             // 各ボタンをGridButtonコンポーネントとして表示
             <>
-              {/* ボタングループを表示 */}
-              {groups.map((group) => (
-                <ButtonGroupBox
-                  key={group.id}
-                  group={group}
-                  mode={mode}
-                  onDragStart={() => handleGroupDragStart(group)}
-                  onDragEnd={handleGroupDragEnd}
-                  onEdit={() => setSelectedGroup(group)}
-                  isDragging={draggingGroup?.id === group.id}
-                />
-              ))}
-
-              {/* ボタンを表示 */}
               {buttons.map((button) => (
                 <GridButton
                   key={button.id}
                   button={button}
                   mode={mode}
-                  isSelected={selectedButton?.id === button.id}
+                  isSelected={selectedButton?.id === button.id || selectedButtons.has(button.id)}
                   onDelete={() => deleteButton(button.id)}
                   onOscSend={() => sendOSC(button, false)}
                   onRightClick={() => sendOSC(button, true)}
-                  onEdit={() => setSelectedButton(button)}
+                  onEdit={(e) => {
+                    // タスク2.2: Ctrl/Cmd+クリック判定による複数選択トグル
+                    const isMultiSelectKey = e.metaKey || e.ctrlKey;
+
+                    if (isMultiSelectKey) {
+                      // Ctrl/Cmd押下中: 複数選択トグル
+                      // Phase 2: タスク8.1 - useMultiSelectionフックのtoggleSelection()を使用
+                      toggleSelection(button.id);
+                    } else {
+                      // 通常クリック: 複数選択を解除し、単一選択
+                      clearSelection(); // 複数選択をクリア
+                      setSelectedButton(button);
+                    }
+                  }}
                   onDragStart={() => handleDragStart(button)}
                   onDragEnd={handleDragEnd}
                   isDragging={draggingButton?.id === button.id}
                   enableRightClickResend={enableRightClickResend}
                   midiAssignMode={midiAssignMode}
                   onMidiAssignClick={() => handleButtonClickForMidiAssign(button.id)}
+                  gridSize={gridSize}
                 />
               ))}
 
@@ -2444,15 +2890,25 @@ function App() {
                   className="drag-preview"
                   style={{
                     position: 'absolute',
-                    left: `${previewPosition.x * (GRID_SIZE + 4)}px`,
-                    top: `${previewPosition.y * (GRID_SIZE + 4)}px`,
-                    width: `${draggingButton.width * GRID_SIZE + (draggingButton.width - 1) * 4}px`,
-                    height: `${draggingButton.height * GRID_SIZE + (draggingButton.height - 1) * 4}px`,
+                    left: `${previewPosition.x * (gridSize + 4)}px`,
+                    top: `${previewPosition.y * (gridSize + 4)}px`,
+                    width: `${draggingButton.width * gridSize + (draggingButton.width - 1) * 4}px`,
+                    height: `${draggingButton.height * gridSize + (draggingButton.height - 1) * 4}px`,
                     backgroundColor: draggingButton.color,
                   }}
                 >
                   <span className="preview-label">{draggingButton.label}</span>
                 </div>
+              )}
+
+              {/* Phase 2: タスク10.1 - 矩形選択範囲の表示 */}
+              {mode === 'edit' && selectionRect?.isActive && (
+                <SelectionRectangle
+                  startX={selectionRect.startX}
+                  startY={selectionRect.startY}
+                  endX={selectionRect.endX}
+                  endY={selectionRect.endY}
+                />
               )}
             </>
           )}
@@ -2460,24 +2916,23 @@ function App() {
       </main>
 
       {/* ボタン編集パネル（Editモードで、ボタンが選択されている時のみ表示） */}
-      {mode === 'edit' && selectedButton && !selectedGroup && (
+      {/* Phase 2: Task 9.2 - 複数選択時はMultiButtonEditorを表示 */}
+      {mode === 'edit' && selectedButtons.size >= 2 && (
+        <MultiButtonEditor
+          buttons={buttons.filter(btn => selectedButtons.has(btn.id))}
+          onUpdate={updateSelectedButtons}
+          onClose={() => clearSelection()}
+        />
+      )}
+
+      {/* 単一ボタン編集パネル（Editモードで、1個のボタンが選択されている時のみ表示） */}
+      {mode === 'edit' && selectedButton && selectedButtons.size === 0 && (
         <ButtonEditor
           button={selectedButton}
           onUpdate={updateButton}
           onClose={() => setSelectedButton(null)}
           onCopy={copyButton}
           oscAddressList={oscAddressList}
-          groups={groups}
-        />
-      )}
-
-      {/* グループ編集パネル（Editモードで、グループが選択されている時のみ表示） */}
-      {mode === 'edit' && selectedGroup && (
-        <GroupEditor
-          group={selectedGroup}
-          onUpdate={updateGroup}
-          onClose={() => setSelectedGroup(null)}
-          onDelete={() => deleteGroup(selectedGroup.id)}
         />
       )}
 
@@ -2501,6 +2956,8 @@ function App() {
           onUpdateRightClickResend={setEnableRightClickResend}
           oscReceivePort={oscReceivePort}
           onUpdateOscReceivePort={setOscReceivePort}
+          gridSize={gridSize}
+          onUpdateGridSize={setGridSize}
         />
       )}
 
