@@ -287,19 +287,18 @@ function App() {
           pages: [{
             id: `page-${Date.now()}`,
             name: 'メイン',
-            buttons: preset.buttons || [],
-            groups: []
+            buttons: preset.buttons || []
           }]
         };
         delete (migratedPreset as any).buttons;
         return migratedPreset;
       }
-      // groupsプロパティがないページには空配列を追加
+      // グループ機能は削除されたため、groupsプロパティを除去
       if (preset.pages) {
-        preset.pages = preset.pages.map((page: any) => ({
-          ...page,
-          groups: page.groups || []
-        }));
+        preset.pages = preset.pages.map((page: any) => {
+          const { groups, ...pageWithoutGroups } = page;
+          return pageWithoutGroups;
+        });
       }
       return preset;
     };
@@ -378,8 +377,7 @@ function App() {
           pages: [{
             id: defaultPageId,
             name: 'メイン',
-            buttons: [],
-            groups: []
+            buttons: []
           }],
           targets: [{ id: 'default', name: 'Default', host: 'localhost', port: 9000, enabled: true }],
           gridSize: 60,
@@ -404,8 +402,7 @@ function App() {
           pages: [{
             id: defaultPageId,
             name: 'メイン',
-            buttons: [],
-            groups: []
+            buttons: []
           }],
           targets: [{ id: 'default', name: 'Default', host: 'localhost', port: 9000, enabled: true }],
           createdAt: new Date().toISOString(),
@@ -505,18 +502,18 @@ function App() {
   }, []);
 
   // --- キーボードショートカット（Shift+F でフィット） ---
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Shift+F でフィット
-      if (e.shiftKey && e.key === 'F') {
-        e.preventDefault();
-        fitToContent();
-      }
-    };
+  // useEffect(() => {
+  //   const handleKeyDown = (e: KeyboardEvent) => {
+  //     // Shift+F でフィット
+  //     if (e.shiftKey && e.key === 'F') {
+  //       e.preventDefault();
+  //       fitToContent();
+  //     }
+  //   };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [buttons]);
+  //   window.addEventListener('keydown', handleKeyDown);
+  //   return () => window.removeEventListener('keydown', handleKeyDown);
+  // }, [buttons]);
 
 
   // --- プリセット自動保存 ---
@@ -887,8 +884,7 @@ function App() {
     const newPage: Page = {
       id: `page-${Date.now()}`,
       name,
-      buttons: [],
-      groups: []
+      buttons: []
     };
     setPages([...pages, newPage]);
     setCurrentPageId(newPage.id);
@@ -1153,8 +1149,7 @@ function App() {
           pages: [{
             id: `page-${Date.now()}`,
             name: 'メイン',
-            buttons: importedPreset.buttons || [],
-            groups: []
+            buttons: importedPreset.buttons || []
           }],
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -1165,10 +1160,10 @@ function App() {
         migratedPreset = {
           ...importedPreset,
           id: `preset-${Date.now()}`,
-          pages: (importedPreset.pages || []).map((page: any) => ({
-            ...page,
-            groups: page.groups || []
-          })),
+          pages: (importedPreset.pages || []).map((page: any) => {
+            const { groups, ...pageWithoutGroups } = page;
+            return pageWithoutGroups;
+          }),
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
